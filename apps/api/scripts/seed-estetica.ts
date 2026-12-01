@@ -184,9 +184,9 @@ try {
       report.push('pestaña «Lugares» en la wiki');
     }
     const places: [string, string, string][] = [
-      ['Sala de experimentación', 'Laboratorio', 'Sala de experimentación'],
-      ['Central de Biología', 'Laboratorio', 'Central de Biología'],
-      ['Pasillo del Sector C', 'Laboratorio', 'Pasillo del Sector C'],
+      ['Cúpula de las lentes', 'Observatorio', 'Cúpula de las lentes'],
+      ['Archivo de cartas', 'Observatorio', 'Archivo de cartas'],
+      ['Taller del relojero', 'Observatorio', 'Taller del relojero'],
       ['Plaza del Reloj', 'Ciudad', 'Plaza del Reloj'],
       ['Mercado de Faroles', 'Ciudad', 'Mercado de Faroles'],
       ['Claro del Bosque', 'Naturaleza', 'Claro del Bosque'],

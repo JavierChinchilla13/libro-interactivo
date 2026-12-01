@@ -32,6 +32,18 @@ export async function seedGameStory(input: {
     startSceneId: input.story.startSceneId,
     scenes: input.story.scenes,
     endings: input.story.endings,
+    schemaVersion: input.story.schemaVersion ?? 1,
+    ...(input.story.items ? { items: input.story.items } : {}),
+    ...(input.story.detection ? { detection: input.story.detection } : {}),
+    ...(input.story.lockedHintTemplate !== undefined
+      ? { lockedHintTemplate: input.story.lockedHintTemplate }
+      : {}),
+    ...(input.story.welcome !== undefined ? { welcome: input.story.welcome } : {}),
+    ...(input.story.modeQuestion ? { modeQuestion: input.story.modeQuestion } : {}),
+    ...(input.story.profiles ? { profiles: input.story.profiles } : {}),
+    ...(input.story.ambience ? { ambience: input.story.ambience } : {}),
+    ...(input.story.sounds ? { sounds: input.story.sounds } : {}),
+    ...(input.story.woundedLabel !== undefined ? { woundedLabel: input.story.woundedLabel } : {}),
     sourceHash,
   });
   return { id: created.id, version: created.version, created: true };

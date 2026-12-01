@@ -71,9 +71,8 @@ export function PanelLayout() {
   const bookAccess = library.data?.books.find((entry) => entry.book.slug === bookSlug)?.access;
   const bookTabs = bookAccess === 'open' ? BOOK_SECTIONS : BOOK_SECTIONS.slice(0, 1);
   // En el quiz solo queda la marca: sin «Salir» ni pestañas que cierren la sesión o abandonen sin querer.
-  const inQuiz = useMatch('/panel/quiz/:quizId') !== null;
-  const inGame = useMatch('/panel/juego/:bookId') !== null;
-  const immersive = inQuiz || inGame;
+  // (El juego tiene su propio marco, a pantalla completa.)
+  const immersive = useMatch('/panel/quiz/:quizId') !== null;
 
   return (
     <div

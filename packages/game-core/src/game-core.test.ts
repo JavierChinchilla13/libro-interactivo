@@ -50,7 +50,7 @@ const tiny = (): Story => ({
 const codes = (story: Story) => validateStory(story).map((issue) => issue.code);
 
 describe('validateStory', () => {
-  it('acepta una historia mínima y la del libro 1', () => {
+  it('acepta una historia mínima y la de muestra', () => {
     expect(validateStory(tiny())).toEqual([]);
     expect(() => assertValidStory(libro1Story)).not.toThrow();
   });
@@ -146,33 +146,24 @@ describe('motor', () => {
   });
 });
 
-describe('historia del libro 1', () => {
+describe('historia de muestra sin estado', () => {
   const paths = allPaths(libro1Story);
 
-  it('todo camino termina en un final declarado y hay al menos uno completado y varios fallidos', () => {
+  it('todo camino termina en un final declarado: uno completado y varios fallidos', () => {
     const kinds = paths.map(
       (p) => libro1Story.endings.find((e) => e.key === p.endingKey)?.kind ?? 'desconocido',
     );
     expect(kinds).not.toContain('desconocido');
-    expect(kinds.filter((k) => k === 'completed').length).toBeGreaterThanOrEqual(4);
-    expect(kinds.filter((k) => k === 'failed').length).toBeGreaterThanOrEqual(8);
+    expect(kinds.filter((k) => k === 'completed')).toHaveLength(1);
+    expect(kinds.filter((k) => k === 'failed')).toHaveLength(5);
   });
 
-  it('las cuatro rutas buenas llevan a la evacuación y las malas son finales fallidos', () => {
-    const completed = paths
-      .filter((p) => p.endingKey === 'evacuacion')
-      .map((p) => p.choices.join('>'));
-    expect(completed).toEqual(
-      expect.arrayContaining([
-        'derecha>escaleras>ruta-a>esconderse>seguir',
-        'derecha>escaleras>ruta-b>biologia>seguir',
-        'derecha>escaleras>ruta-c>perrito>seguir',
-        'derecha>escaleras>ruta-d>continuar-d',
-      ]),
-    );
-    const failedFirst = paths.filter((p) => p.choices[0] === 'izquierda');
+  it('la ruta buena lleva al faro y la primera mala decisión termina el paseo', () => {
+    const completed = paths.filter((p) => p.endingKey === 'faro').map((p) => p.choices.join('>'));
+    expect(completed).toEqual(['playa>sendero>calma>subir']);
+    const failedFirst = paths.filter((p) => p.choices[0] === 'nadar');
     expect(failedFirst).toHaveLength(1);
-    expect(failedFirst[0]?.endingKey).toBe('derrumbe');
+    expect(failedFirst[0]?.endingKey).toBe('marea');
   });
 
   it('todos los textos son marcadores [PLACEHOLDER] (el contenido real es de la autora)', () => {

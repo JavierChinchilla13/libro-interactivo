@@ -118,10 +118,6 @@ export const routes: RouteObject[] = [
             ...page(() => import('../features/reader/QuizPage'), 'QuizPage'),
           },
           {
-            path: 'juego/:bookId',
-            ...page(() => import('../features/game/GamePage'), 'GamePage'),
-          },
-          {
             // Punto de acceso: elige un libro (con uno solo abierto va directo a sus resultados).
             path: 'resultados',
             ...page(() => import('../features/reader/BookAccessPage'), 'ResultsAccessPage'),
@@ -153,6 +149,17 @@ export const routes: RouteObject[] = [
             ...page(() => import('../features/reader/AccountPage'), 'AccountPage'),
           },
         ],
+      },
+    ],
+  },
+  {
+    // El juego: con sesión, pero a pantalla completa y sin el marco del panel.
+    element: <RequireAuth />,
+    children: [
+      {
+        path: 'panel/juego/:bookId',
+        ...page(() => import('./layouts/GameLayout'), 'GameLayout'),
+        children: [{ index: true, ...page(() => import('../features/game/GamePage'), 'GamePage') }],
       },
     ],
   },

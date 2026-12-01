@@ -118,7 +118,7 @@ describe('wiki: lugares', () => {
   const places = {
     entries: [
       open('1', 'place', 'Sala', {
-        group: 'Sala de experimentación',
+        group: 'Cúpula de las lentes',
         image: image('sala'),
         summary: 'Un lugar',
       }),
@@ -139,7 +139,7 @@ describe('wiki: lugares', () => {
     // Los enlaces a una ficha llevan el libro que se ve (`?libro=`): la ficha se pide con ese contexto.
     expect(sala).toHaveAttribute('href', `/wiki/entrada/${'1'.padStart(24, '0')}?libro=libro-1`);
     const folders = within(screen.getByRole('list', { name: 'Carpetas de lugares' }));
-    expect(folders.getByRole('button', { name: /Sala de experimentación/ })).toHaveAttribute(
+    expect(folders.getByRole('button', { name: /Cúpula de las lentes/ })).toHaveAttribute(
       'aria-expanded',
       'true',
     );
@@ -303,7 +303,7 @@ describe('wiki: ficha de una entrada', () => {
               kind: 'place',
               slug: 'sala',
               name: 'Sala',
-              group: 'Sala de experimentación',
+              group: 'Cúpula de las lentes',
               summary: 'Un lugar',
               bodyHtml: '<p>Texto</p><img src=x onerror="alert(1)">',
               image: image('sala'),

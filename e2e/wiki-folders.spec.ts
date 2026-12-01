@@ -59,8 +59,8 @@ test.describe('wiki: lugares en carpetas (celular y escritorio)', () => {
             data: { bookId: book.id, kind: 'place', slug, name, group, status: 'published' },
           }),
         );
-      await place('sala', 'Sala de pruebas', 'Laboratorio');
-      await place('pasillo', 'Pasillo norte', 'Laboratorio');
+      await place('sala', 'Sala de pruebas', 'Observatorio');
+      await place('galeria', 'Galería norte', 'Observatorio');
       await place('plaza', 'Plaza vieja', 'Ciudad');
 
       const context = await browser.newContext();
@@ -70,9 +70,9 @@ test.describe('wiki: lugares en carpetas (celular y escritorio)', () => {
       );
       const page = await context.newPage();
       await page.goto('/wiki/lugares');
-      const laboratorio = page.getByRole('button', { name: /Laboratorio/ });
+      const observatorio = page.getByRole('button', { name: /Observatorio/ });
       const ciudad = page.getByRole('button', { name: /Ciudad/ });
-      await expect(laboratorio).toHaveAttribute('aria-expanded', 'true');
+      await expect(observatorio).toHaveAttribute('aria-expanded', 'true');
       await expect(page.getByRole('link', { name: /Sala de pruebas/ })).toBeVisible();
       // La hoja abre con un fundido corto: se espera a que termine para la captura.
       await expect(page.locator('.glass-folder-sheet')).toHaveCSS('opacity', '1');

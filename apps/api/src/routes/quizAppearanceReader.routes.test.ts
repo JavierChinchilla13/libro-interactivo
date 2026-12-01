@@ -29,7 +29,7 @@ const FULL: QuizAppearanceInput = {
   overlay: { mode: 'auto', strength: 0.7 },
   accent: 'accent',
   cover: bg('portada-del-quiz'),
-  introHtml: '<p>Una niebla espesa cubre el laboratorio.</p>',
+  introHtml: '<p>Una niebla espesa cubre el observatorio.</p>',
 };
 
 /** Mundo con el desbloqueo por QR encendido (como en producción): el lector solo ve lo que canjeó. */
@@ -80,7 +80,7 @@ describe('la introducción del quiz entrega la apariencia', () => {
     });
     expect(body.appearance?.overlay).toEqual({ mode: 'auto', strength: 0.7 });
     expect(body.appearance?.accent).toBe('#a89bff');
-    expect(body.instructionsHtml).toBe('<p>Una niebla espesa cubre el laboratorio.</p>');
+    expect(body.instructionsHtml).toBe('<p>Una niebla espesa cubre el observatorio.</p>');
     expect(body.image?.publicId).toBe('libro/quiz-bg/portada-del-quiz');
   });
 

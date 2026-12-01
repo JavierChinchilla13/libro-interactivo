@@ -1,5 +1,28 @@
-import type { AdminGameStoriesResponse, GameSessionResponse } from '@libro/shared';
-import { applyChoice, indexScenes, toPublicScene, type Story } from '@libro/game-core';
+import {
+  GAME_NO_RUSH_ENABLED,
+  type AdminGameStoriesResponse,
+  type GameCurrentResponse,
+  type GameIntro,
+  type GameReport,
+  type GameSessionResponse,
+  type GameStartRequest,
+} from '@libro/shared';
+import {
+  applyChoice,
+  applyTimeout,
+  effectiveChoices,
+  endingCategory,
+  indexScenes,
+  initialState,
+  isTimedScene,
+  profileOf,
+  resolveGenderText,
+  soundSequenceMs,
+  toPublicScene,
+  type GameState,
+  type Story,
+  type Transition,
+} from '@libro/game-core';
 import { Types } from 'mongoose';
 import { addDays, type Clock } from '../lib/clock.js';
 import { AppError } from '../lib/errors.js';
@@ -8,22 +31,44 @@ import { GameSession, type GameSessionDoc } from '../models/GameSession.js';
 import { GameStory } from '../models/GameStory.js';
 import { TEST_DATA_TTL_DAYS } from '../config/testMode.js';
 import { isStaff, type Actor, type ProgressService } from './progress.service.js';
+import { cryptoRandomInt, shuffle, type RandomInt } from './quiz-engine.js';
 
 export interface GameDeps {
   progress: ProgressService;
   clock: Clock;
+  /** Azar inyectable (el tiempo agotado elige una decisión al azar). */
+  random?: RandomInt;
 }
 
 /** Una partida abandonada se limpia sola pasado este tiempo (TTL). */
 const SESSION_TTL_DAYS = 30;
 
+/**
+ * Tolerancia de red: elegir hasta este tiempo DESPUÉS del vencimiento todavía cuenta (la petición pudo salir a tiempo y
+ * tardar en llegar). Pasado este margen, la decisión se resuelve como tiempo agotado.
+ */
+export const TIMER_NETWORK_TOLERANCE_MS = 1500;
+/** Margen para aceptar «se acabó el tiempo» un poco antes del vencimiento (el reloj del cliente va corregido, no exacto). */
+export const TIMEOUT_EARLY_MS = 750;
+
 type StoryLean = {
   _id: Types.ObjectId;
   bookId: Types.ObjectId;
+  version: number;
   title: string;
   startSceneId: string;
   scenes: unknown;
   endings: unknown;
+  schemaVersion?: number;
+  items?: unknown;
+  detection?: unknown;
+  lockedHintTemplate?: string;
+  welcome?: string;
+  modeQuestion?: unknown;
+  profiles?: unknown;
+  ambience?: unknown;
+  sounds?: unknown;
+  woundedLabel?: string;
 };
 
 function toStory(doc: StoryLean): Story {
@@ -32,15 +77,94 @@ function toStory(doc: StoryLean): Story {
     startSceneId: doc.startSceneId,
     scenes: doc.scenes as Story['scenes'],
     endings: doc.endings as Story['endings'],
+    ...(doc.schemaVersion !== undefined ? { schemaVersion: doc.schemaVersion } : {}),
+    ...(doc.items ? { items: doc.items as NonNullable<Story['items']> } : {}),
+    ...(doc.detection ? { detection: doc.detection as NonNullable<Story['detection']> } : {}),
+    ...(doc.lockedHintTemplate !== undefined ? { lockedHintTemplate: doc.lockedHintTemplate } : {}),
+    ...(doc.welcome ? { welcome: doc.welcome } : {}),
+    ...(doc.modeQuestion
+      ? { modeQuestion: doc.modeQuestion as NonNullable<Story['modeQuestion']> }
+      : {}),
+    ...(doc.profiles ? { profiles: doc.profiles as NonNullable<Story['profiles']> } : {}),
+    ...(doc.ambience ? { ambience: doc.ambience as NonNullable<Story['ambience']> } : {}),
+    ...(doc.sounds ? { sounds: doc.sounds as NonNullable<Story['sounds']> } : {}),
+    ...(doc.woundedLabel ? { woundedLabel: doc.woundedLabel } : {}),
   };
 }
 
+/** Lo que se muestra antes de la primera escena (sin variantes de género: todavía no se eligió modo). */
+function introOf(story: Story): GameIntro {
+  return {
+    title: story.title,
+    ...(story.welcome ? { welcome: story.welcome } : {}),
+    ...(story.modeQuestion ? { modeQuestion: story.modeQuestion } : {}),
+  };
+}
+
+/** La imagen general y, con la partida terminada, la del tipo de final. Nada si la historia no trae ninguna. */
+function ambienceOf(
+  story: Story,
+  category: 'death' | 'captured' | 'escape' | undefined,
+): GameSessionResponse['ambience'] {
+  const general = story.ambience?.general;
+  const mood =
+    category === undefined
+      ? undefined
+      : story.ambience?.[category === 'escape' ? 'bright' : 'gloomy'];
+  if (!general && !mood) return undefined;
+  return { ...(general ? { general } : {}), ...(mood ? { mood } : {}) };
+}
+
+type SessionLike = Pick<
+  GameSessionDoc,
+  | 'currentSceneId'
+  | 'gender'
+  | 'orbColor'
+  | 'detections'
+  | 'items'
+  | 'jailUsed'
+  | 'wounded'
+  | 'met'
+  | 'path'
+>;
+
+/** Reconstruye el estado del motor a partir de lo guardado (las partidas anteriores a la v2 usan valores por defecto). */
+function toState(session: SessionLike): GameState {
+  return {
+    sceneId: session.currentSceneId,
+    detections: session.detections ?? 0,
+    items: [...(session.items ?? [])],
+    jailUsed: session.jailUsed ?? false,
+    wounded: session.wounded ?? false,
+    gender: session.gender ?? 'neutro',
+    orbColor: session.orbColor ?? '',
+    met: [...(session.met ?? [])],
+    visited: [...session.path.map((step) => step.sceneId), session.currentSceneId],
+    decisions: session.path.map((step) => ({
+      sceneId: step.sceneId,
+      choiceId: step.choiceId,
+      timedOut: step.timedOut === true,
+      ...(step.auto === true ? { auto: true as const } : {}),
+    })),
+  };
+}
+
+/** El orden guardado de las decisiones de la escena actual (las partidas anteriores no lo tienen). */
+function orderOf(session: Pick<GameSessionDoc, 'currentSceneId' | 'choiceOrders'>) {
+  return session.choiceOrders?.find((order) => order.sceneId === session.currentSceneId)?.ids;
+}
+
 /**
- * Juego (Nivel A). El servidor es la autoridad: entrega UNA escena a la vez, sin los destinos de las decisiones, y solo
- * deja elegir entre las decisiones de la escena actual. Cada partida fija la versión de la historia con la que empezó.
+ * Juego (con estado). El servidor es la autoridad: entrega UNA escena a la vez, sin destinos ni requisitos, solo deja
+ * elegir entre las decisiones disponibles de la escena actual y es quien lleva el reloj de las decisiones con
+ * temporizador. El reloj no corre mientras la persona lee: arranca cuando la web avisa de que ya leyó la escena y vence
+ * a `aviso + sonidos (si es una decisión por sonido) + segundos de la escena`. Cada partida fija la versión de la
+ * historia con la que empezó.
  */
 export function createGameService(deps: GameDeps) {
   const { progress, clock } = deps;
+  const random = deps.random ?? cryptoRandomInt;
+  const rng = () => random(1_000_000) / 1_000_000;
 
   async function storyOfSession(session: Pick<GameSessionDoc, 'storyId'>) {
     const doc = await GameStory.findById(session.storyId).lean();
@@ -48,16 +172,113 @@ export function createGameService(deps: GameDeps) {
     return { doc: doc as unknown as StoryLean, story: toStory(doc as unknown as StoryLean) };
   }
 
-  function respond(
-    session: Pick<
-      GameSessionDoc,
-      'id' | 'bookId' | 'status' | 'attemptNumber' | 'isTest' | 'currentSceneId'
-    >,
+  /**
+   * Orden NUEVO para las decisiones de una escena que se sirve por primera vez en la partida: las mezcla el servidor. Un
+   * «Continuar» (o una sola decisión) no se mezcla.
+   */
+  function newOrder(story: Story, sceneId: string) {
+    const choices = indexScenes(story).get(sceneId)?.choices ?? [];
+    if (choices.length < 2) return undefined;
+    return {
+      sceneId,
+      ids: shuffle(
+        choices.map((choice) => choice.id),
+        random,
+      ),
+    };
+  }
+
+  /**
+   * Segundos para decidir en la escena de ese estado, si tiene límite. Nada si la escena no lo tiene, si ya no queda
+   * nada que decidir contra reloj o si se juega «sin prisa».
+   */
+  function timerSecondsFor(story: Story, state: GameState, noTimeLimit: boolean) {
+    const scene = indexScenes(story).get(state.sceneId);
+    if (!scene || scene.timerSeconds === undefined || !isTimedScene(story, scene, state))
+      return undefined;
+    if (noTimeLimit && GAME_NO_RUSH_ENABLED) return undefined;
+    return scene.timerSeconds;
+  }
+
+  /**
+   * Finales distintos que la persona alcanzó en el juego del libro, entre sus partidas terminadas; las de prueba y las
+   * reales se cuentan por separado. Se mira el libro y no la versión de la historia: recargarla no borra lo descubierto,
+   * y un final que ya no exista no cuenta.
+   */
+  async function endingsDiscovered(session: GameSessionDoc, story: Story) {
+    const keys = story.endings.map((ending) => ending.key);
+    const found = await GameSession.distinct('endingKey', {
+      userId: session.userId,
+      bookId: session.bookId,
+      isTest: session.isTest,
+      status: { $in: ['completed', 'failed'] },
+      endingKey: { $in: keys },
+    });
+    return { found: found.length, total: keys.length };
+  }
+
+  /** Informe de desempeño: se calcula del historial guardado; los nombres y mensajes salen de la historia. */
+  async function buildReport(session: GameSessionDoc, story: Story): Promise<GameReport> {
+    const scenes = indexScenes(story);
+    const state = toState(session);
+    const ending = story.endings.find((candidate) => candidate.key === session.endingKey);
+    const kind = ending?.kind ?? (session.status === 'completed' ? 'completed' : 'failed');
+    const text = (value: string) => resolveGenderText(value, state.gender);
+    const maps = (story.items ?? []).filter((item) => item.kind === 'map');
+    const cards = (story.items ?? []).filter((item) => item.kind !== 'map');
+    const has = (id: string) => state.items.includes(id);
+    const profileId = profileOf(state, { kind });
+    const profile = story.profiles?.find((candidate) => candidate.id === profileId);
+    const end = session.endedAt ?? session.startedAt;
+    return {
+      result: text(ending?.result ?? ending?.title ?? ''),
+      durationSeconds: Math.max(
+        0,
+        Math.round((end.getTime() - session.startedAt.getTime()) / 1000),
+      ),
+      decisions: session.path.filter((step) => step.auto !== true).length,
+      detections: state.visited.filter((id) => scenes.get(id)?.effects?.detection).length,
+      ...(cards.length > 0
+        ? { cards: cards.filter((item) => has(item.id)).map((item) => text(item.name)) }
+        : {}),
+      ...(maps.length > 0 ? { mapFound: maps.some((item) => has(item.id)) } : {}),
+      met: state.met.map(text),
+      wounded: state.wounded,
+      ...(state.wounded && story.woundedLabel ? { woundedLabel: text(story.woundedLabel) } : {}),
+      // «Pasó por la celda» incluye a quien terminó allí, sin haber salido.
+      wentToJail:
+        story.detection !== undefined && state.visited.includes(story.detection.jailSceneId),
+      endingsDiscovered: await endingsDiscovered(session, story),
+      ...(profile
+        ? {
+            profile: { id: profile.id, name: text(profile.name), message: text(profile.message) },
+          }
+        : {}),
+      noTimeLimit: session.noTimeLimit === true,
+      ending: {
+        key: session.endingKey ?? '',
+        kind,
+        category: ending ? endingCategory(ending) : 'death',
+      },
+    };
+  }
+
+  function pendingTimerOf(story: Story, state: GameState, noTimeLimit: boolean) {
+    const seconds = timerSecondsFor(story, state, noTimeLimit);
+    return seconds === undefined ? {} : { pendingTimer: { seconds } };
+  }
+
+  async function respond(
+    session: GameSessionDoc,
     title: string,
     story: Story,
-  ): GameSessionResponse {
+    resolution?: { choiceLabel: string },
+  ): Promise<GameSessionResponse> {
     const scene = indexScenes(story).get(session.currentSceneId);
     if (!scene) throw new AppError('INTERNAL', 'La escena actual no existe en la historia');
+    const inProgress = session.status === 'in_progress';
+    const view = toPublicScene(story, scene, toState(session), { choiceOrder: orderOf(session) });
+    const ambience = ambienceOf(story, inProgress ? undefined : view.ending?.category);
     return {
       sessionId: session.id,
       bookId: session.bookId.toString(),
@@ -65,7 +286,30 @@ export function createGameService(deps: GameDeps) {
       status: session.status,
       attemptNumber: session.attemptNumber,
       isTest: session.isTest,
-      scene: toPublicScene(story, scene),
+      scene: view,
+      profile: {
+        gender: session.gender ?? 'neutro',
+        orbColor: session.orbColor ?? '',
+        noTimeLimit: session.noTimeLimit === true,
+      },
+      ...(inProgress && session.deadlineAt && scene.timerSeconds !== undefined
+        ? {
+            timer: {
+              seconds: scene.timerSeconds,
+              deadlineAt: session.deadlineAt.toISOString(),
+              serverNow: clock().toISOString(),
+            },
+          }
+        : {}),
+      ...(inProgress && !session.deadlineAt
+        ? pendingTimerOf(story, toState(session), session.noTimeLimit === true)
+        : {}),
+      ...(resolution
+        ? { resolution: { timedOut: true as const, choiceLabel: resolution.choiceLabel } }
+        : {}),
+      ...(!inProgress ? { report: await buildReport(session, story) } : {}),
+      ...(ambience ? { ambience } : {}),
+      ...(story.sounds && Object.keys(story.sounds).length > 0 ? { sounds: story.sounds } : {}),
     };
   }
 
@@ -79,17 +323,160 @@ export function createGameService(deps: GameDeps) {
     return session;
   }
 
+  /**
+   * Seguir una partida en curso exige, en CADA petición, lo mismo que empezarla: acceso al juego del libro y que la
+   * partida sea del mismo tipo que la persona (quien deja de ser del equipo no sigue su partida de prueba). Una partida
+   * terminada solo muestra lo que ya se vio.
+   */
+  async function assertCanContinue(actor: Actor, session: GameSessionDoc) {
+    if (session.status !== 'in_progress') return;
+    if (session.isTest !== isStaff(actor.role)) {
+      throw new AppError('NOT_FOUND', 'No encontramos esa partida');
+    }
+    await progress.assertGameAccess(actor, session.bookId.toString());
+  }
+
+  /**
+   * Guarda una transición de forma ATÓMICA: solo si la partida sigue en la misma revisión (un doble envío o una
+   * resolución de tiempo simultánea no avanzan dos veces). Devuelve la partida nueva o `null` si otra petición ganó.
+   */
+  async function commit(
+    session: GameSessionDoc,
+    story: Story,
+    result: Extract<Transition, { ok: true }>,
+    now: Date,
+  ): Promise<GameSessionDoc | null> {
+    const status = result.ending
+      ? result.ending.kind === 'completed'
+        ? ('completed' as const)
+        : ('failed' as const)
+      : ('in_progress' as const);
+    const rev = session.rev ?? 0;
+    const seen = session.choiceOrders?.some((order) => order.sceneId === result.scene.id);
+    const order = status === 'in_progress' && !seen ? newOrder(story, result.scene.id) : undefined;
+    // La escena nueva empieza siempre sin vencimiento: su reloj espera el aviso de que se leyó.
+    const unset = {
+      deadlineAt: 1 as const,
+      ...(result.ending && !session.isTest ? { expireAt: 1 as const } : {}),
+    };
+    return GameSession.findOneAndUpdate(
+      {
+        _id: session._id,
+        status: 'in_progress',
+        currentSceneId: session.currentSceneId,
+        $or: [{ rev }, ...(rev === 0 ? [{ rev: { $exists: false } }] : [])],
+      },
+      {
+        $set: {
+          currentSceneId: result.scene.id,
+          status,
+          detections: result.state.detections,
+          items: result.state.items,
+          jailUsed: result.state.jailUsed,
+          wounded: result.state.wounded,
+          met: result.state.met,
+          servedAt: now,
+          ...(result.ending ? { endingKey: result.ending.key, endedAt: now } : {}),
+          // Una partida de PRUEBA que termina vence sola a los 30 días; una real conserva su historial.
+          ...(result.ending && session.isTest
+            ? { expireAt: addDays(now, TEST_DATA_TTL_DAYS) }
+            : {}),
+        },
+        $inc: { rev: 1 },
+        $push: {
+          path: {
+            sceneId: session.currentSceneId,
+            choiceId: result.choiceId,
+            at: now,
+            ...(result.timedOut ? { timedOut: true } : {}),
+            ...(result.state.decisions.at(-1)?.auto ? { auto: true } : {}),
+          },
+          ...(order ? { choiceOrders: order } : {}),
+        },
+        $unset: unset,
+      },
+      { returnDocument: 'after' },
+    );
+  }
+
+  /** Etiqueta (ya con el género resuelto) de la decisión que se tomó, para mostrar qué eligió el azar. */
+  function labelOf(story: Story, before: GameState, choiceId: string): string {
+    const scene = indexScenes(story).get(before.sceneId);
+    const choice = scene
+      ? effectiveChoices(story, before, scene).find((c) => c.id === choiceId)
+      : undefined;
+    return resolveGenderText(choice?.label ?? '', before.gender);
+  }
+
+  async function finish(
+    actor: Actor,
+    session: GameSessionDoc,
+    doc: StoryLean,
+    story: Story,
+    result: Extract<Transition, { ok: true }>,
+    now: Date,
+    resolution?: { choiceLabel: string },
+  ): Promise<GameSessionResponse> {
+    const updated = await commit(session, story, result, now);
+    if (!updated) {
+      // Otra petición ya avanzó la partida: se devuelve su estado actual (el doble envío es inofensivo).
+      return respond(await ownSession(actor, session.id), doc.title, story);
+    }
+    if (updated.status === 'completed' && !session.isTest && result.ending) {
+      await progress.recordGameCompletion({
+        userId: actor.userId,
+        bookId: session.bookId.toString(),
+        storyId: session.storyId.toString(),
+        sessionId: session.id,
+        endingKey: result.ending.key,
+        at: now,
+      });
+    }
+    return respond(updated, doc.title, story, resolution);
+  }
+
+  /** Resuelve el tiempo agotado de la partida (elige al azar entre lo disponible). */
+  async function resolveTimeout(
+    actor: Actor,
+    session: GameSessionDoc,
+    doc: StoryLean,
+    story: Story,
+    now: Date,
+  ): Promise<GameSessionResponse> {
+    const before = toState(session);
+    const result = applyTimeout(story, before, rng);
+    if (!result.ok) throw new AppError('CONFLICT', 'No se puede resolver el tiempo de esta escena');
+    return finish(actor, session, doc, story, result, now, {
+      choiceLabel: labelOf(story, before, result.choiceId),
+    });
+  }
+
+  const expired = (session: GameSessionDoc, now: Date, graceMs: number) =>
+    session.status === 'in_progress' &&
+    session.deadlineAt !== undefined &&
+    session.deadlineAt !== null &&
+    now.getTime() > session.deadlineAt.getTime() + graceMs;
+
   return {
     /**
-     * Inicia la partida del libro (o reanuda la que está en curso). Exige que el juego esté desbloqueado. El personal
-     * del sitio juega partidas de prueba que no cuentan.
+     * Inicia la partida del libro con el perfil elegido (o reanuda la que está en curso, sin cambiar su perfil). Exige
+     * que el juego esté desbloqueado. El personal del sitio juega partidas de prueba que no cuentan.
      */
-    async start(actor: Actor, bookId: string): Promise<GameSessionResponse> {
+    async start(
+      actor: Actor,
+      bookId: string,
+      profile?: GameStartRequest,
+    ): Promise<GameSessionResponse> {
       if (!Types.ObjectId.isValid(bookId))
         throw new AppError('NOT_FOUND', 'No encontramos ese juego');
       const storyDoc = (await progress.assertGameAccess(actor, bookId)) as unknown as StoryLean;
       const story = toStory(storyDoc);
       const isTest = isStaff(actor.role);
+      const chosen: GameStartRequest = profile ?? {
+        gender: 'neutro',
+        orbColor: '',
+        noTimeLimit: false,
+      };
 
       const open = await GameSession.findOne({
         userId: actor.userId,
@@ -98,6 +485,9 @@ export function createGameService(deps: GameDeps) {
         isTest,
       });
       if (open && open.storyId.toString() === storyDoc._id.toString()) {
+        // Reanudar: si el tiempo venció mientras no estaba, se resuelve ahora.
+        const now = clock();
+        if (expired(open, now, 0)) return resolveTimeout(actor, open, storyDoc, story, now);
         return respond(open, storyDoc.title, story);
       }
       if (open) {
@@ -111,15 +501,29 @@ export function createGameService(deps: GameDeps) {
       const attemptNumber =
         (await GameSession.countDocuments({ userId: actor.userId, bookId, isTest })) + 1;
       const now = clock();
+      const noTimeLimit = GAME_NO_RUSH_ENABLED && chosen.noTimeLimit;
+      const first = initialState(story, { gender: chosen.gender, orbColor: chosen.orbColor });
+      const order = newOrder(story, story.startSceneId);
       try {
         const session = await GameSession.create({
           userId: actor.userId,
           bookId,
           storyId: storyDoc._id,
-          storyVersion: 1,
+          storyVersion: storyDoc.version,
           attemptNumber,
           status: 'in_progress',
           currentSceneId: story.startSceneId,
+          gender: chosen.gender,
+          orbColor: chosen.orbColor,
+          noTimeLimit,
+          detections: first.detections,
+          items: first.items,
+          jailUsed: false,
+          wounded: first.wounded,
+          choiceOrders: order ? [order] : [],
+          met: first.met,
+          servedAt: now,
+          rev: 0,
           path: [],
           isTest,
           startedAt: now,
@@ -140,67 +544,142 @@ export function createGameService(deps: GameDeps) {
       }
     },
 
-    /** Escena actual (reanudar). */
+    /**
+     * La partida en curso del libro, si hay (para reanudar sin crear otra). Mismo acceso que `start`. Si el tiempo de la
+     * decisión venció mientras no estaba, se resuelve. Sin partida (o de una versión anterior de la historia): `null`.
+     */
+    async current(actor: Actor, bookId: string): Promise<GameCurrentResponse> {
+      if (!Types.ObjectId.isValid(bookId))
+        throw new AppError('NOT_FOUND', 'No encontramos ese juego');
+      const storyDoc = (await progress.assertGameAccess(actor, bookId)) as unknown as StoryLean;
+      const story = toStory(storyDoc);
+      const open = await GameSession.findOne({
+        userId: actor.userId,
+        bookId,
+        status: 'in_progress',
+        isTest: isStaff(actor.role),
+      });
+      if (!open || open.storyId.toString() !== storyDoc._id.toString()) {
+        return { session: null, intro: introOf(story) };
+      }
+      const now = clock();
+      if (expired(open, now, 0)) {
+        return { session: await resolveTimeout(actor, open, storyDoc, story, now) };
+      }
+      return { session: await respond(open, storyDoc.title, story) };
+    },
+
+    /** Escena actual (reanudar). Si el tiempo de la decisión venció mientras la pestaña estaba cerrada, se resuelve. */
     async get(actor: Actor, sessionId: string): Promise<GameSessionResponse> {
       const session = await ownSession(actor, sessionId);
+      await assertCanContinue(actor, session);
       const { doc, story } = await storyOfSession(session);
+      const now = clock();
+      if (expired(session, now, 0)) return resolveTimeout(actor, session, doc, story, now);
       return respond(session, doc.title, story);
     },
 
     /**
-     * Aplica una decisión. 404 si la partida no es suya, 409 si ya terminó, 400 si la decisión no es de la escena actual.
-     * La actualización está condicionada a la escena actual: un doble envío no avanza dos veces.
+     * La persona ya leyó la escena: arranca su reloj (vence a los segundos de la escena; en una decisión por sonido,
+     * después de que suenen). Un aviso repetido no mueve el vencimiento, uno enviado desde una escena que ya pasó no
+     * hace nada y en una escena sin límite tampoco. Se escribe de forma atómica: solo si sigue sin vencimiento.
      */
-    async choose(actor: Actor, sessionId: string, choiceId: string): Promise<GameSessionResponse> {
+    async ready(actor: Actor, sessionId: string, sceneId: string): Promise<GameSessionResponse> {
       const session = await ownSession(actor, sessionId);
       if (session.status !== 'in_progress') {
         throw new AppError('CONFLICT', 'Esta partida ya terminó. Empieza una nueva.');
       }
+      await assertCanContinue(actor, session);
       const { doc, story } = await storyOfSession(session);
-      const result = applyChoice(story, session.currentSceneId, choiceId);
-      if (!result.ok) {
-        throw new AppError('VALIDATION', 'Esa decisión no corresponde a la escena actual');
-      }
       const now = clock();
-      const status = result.ending
-        ? result.ending.kind === 'completed'
-          ? ('completed' as const)
-          : ('failed' as const)
-        : ('in_progress' as const);
-
-      const updated = await GameSession.findOneAndUpdate(
-        { _id: session._id, status: 'in_progress', currentSceneId: session.currentSceneId },
+      if (expired(session, now, 0)) return resolveTimeout(actor, session, doc, story, now);
+      const state = toState(session);
+      const seconds = timerSecondsFor(story, state, session.noTimeLimit === true);
+      const scene = indexScenes(story).get(session.currentSceneId);
+      if (sceneId !== session.currentSceneId || session.deadlineAt || !scene || !seconds) {
+        return respond(session, doc.title, story);
+      }
+      const sounds = soundSequenceMs(toPublicScene(story, scene, state).choices);
+      const rev = session.rev ?? 0;
+      const armed = await GameSession.findOneAndUpdate(
         {
-          $set: {
-            currentSceneId: result.scene.id,
-            status,
-            ...(result.ending ? { endingKey: result.ending.key, endedAt: now } : {}),
-            // Una partida de PRUEBA que termina vence sola a los 30 días; una real conserva su historial.
-            ...(result.ending && session.isTest
-              ? { expireAt: addDays(now, TEST_DATA_TTL_DAYS) }
-              : {}),
-          },
-          $push: { path: { sceneId: session.currentSceneId, choiceId, at: now } },
-          ...(result.ending && !session.isTest ? { $unset: { expireAt: 1 } } : {}),
+          _id: session._id,
+          status: 'in_progress',
+          currentSceneId: sceneId,
+          deadlineAt: { $exists: false },
+          $or: [{ rev }, ...(rev === 0 ? [{ rev: { $exists: false } }] : [])],
         },
+        { $set: { deadlineAt: new Date(now.getTime() + sounds + seconds * 1000) } },
         { returnDocument: 'after' },
       );
-      if (!updated) {
-        // Otra petición ya avanzó la partida: se devuelve su estado actual (el doble envío es inofensivo).
-        const current = await ownSession(actor, sessionId);
-        return respond(current, doc.title, story);
+      // Otro aviso (o una decisión) llegó antes: vale lo que quedó guardado.
+      return respond(armed ?? (await ownSession(actor, sessionId)), doc.title, story);
+    },
+
+    /**
+     * Aplica una decisión. 404 si la partida no es suya, 409 si ya terminó o si la escena tiene reloj y aún no arrancó
+     * (primero hay que avisar de que se leyó), 400 si la decisión no es de la escena actual o está bloqueada. Si el tiempo ya venció (más la tolerancia de red), la decisión se ignora y se resuelve como
+     * tiempo agotado. La actualización está condicionada a la revisión: un doble envío no avanza dos veces.
+     */
+    async choose(
+      actor: Actor,
+      sessionId: string,
+      choiceId: string,
+      sceneId: string,
+    ): Promise<GameSessionResponse> {
+      const session = await ownSession(actor, sessionId);
+      if (session.status !== 'in_progress') {
+        throw new AppError('CONFLICT', 'Esta partida ya terminó. Empieza una nueva.');
       }
-      if (status === 'completed' && !session.isTest && result.ending) {
-        await progress.recordGameCompletion({
-          userId: actor.userId,
-          bookId: session.bookId.toString(),
-          storyId: session.storyId.toString(),
-          sessionId: session.id,
-          endingKey: result.ending.key,
-          at: now,
-        });
+      await assertCanContinue(actor, session);
+      const { doc, story } = await storyOfSession(session);
+      const now = clock();
+      if (expired(session, now, TIMER_NETWORK_TOLERANCE_MS)) {
+        return resolveTimeout(actor, session, doc, story, now);
       }
-      return respond(updated, doc.title, story);
+      // Enviada desde una escena que ya pasó (otra pestaña, un reintento tardío): se devuelve la actual, sin aplicarla.
+      if (sceneId !== session.currentSceneId) {
+        return respond(session, doc.title, story);
+      }
+      const state = toState(session);
+      // Con reloj sin arrancar no hay decisión: si no, saltarse el aviso sería decidir sin límite de tiempo.
+      if (
+        !session.deadlineAt &&
+        timerSecondsFor(story, state, session.noTimeLimit === true) !== undefined
+      ) {
+        throw new AppError(
+          'CONFLICT',
+          'El reloj de esta decisión aún no empieza: abre las opciones antes de elegir',
+        );
+      }
+      const result = applyChoice(story, state, choiceId);
+      if (!result.ok) {
+        throw new AppError(
+          'VALIDATION',
+          result.reason === 'LOCKED'
+            ? 'Esa decisión todavía no está disponible'
+            : 'Esa decisión no corresponde a la escena actual',
+        );
+      }
+      return finish(actor, session, doc, story, result, now);
+    },
+
+    /**
+     * El cliente avisa que se acabó el tiempo. El servidor lo comprueba con SU reloj (con un pequeño margen): si todavía
+     * no venció, 409; si venció, elige al azar entre las decisiones disponibles y lo registra como tiempo agotado.
+     */
+    async timeout(actor: Actor, sessionId: string): Promise<GameSessionResponse> {
+      const session = await ownSession(actor, sessionId);
+      if (session.status !== 'in_progress') {
+        throw new AppError('CONFLICT', 'Esta partida ya terminó. Empieza una nueva.');
+      }
+      await assertCanContinue(actor, session);
+      const { doc, story } = await storyOfSession(session);
+      const now = clock();
+      if (!expired(session, now, -TIMEOUT_EARLY_MS)) {
+        throw new AppError('CONFLICT', 'Todavía no se acaba el tiempo de esta decisión');
+      }
+      return resolveTimeout(actor, session, doc, story, now);
     },
 
     /** Panel (solo lectura): historias cargadas por libro. */

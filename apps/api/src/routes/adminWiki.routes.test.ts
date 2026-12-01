@@ -67,7 +67,7 @@ describe('crear y leer entradas', () => {
         kind: 'place',
         slug: 'lugar-1',
         name: 'Sala 3',
-        group: 'Sala de experimentación',
+        group: 'Cúpula de las lentes',
         links: [character.id],
       }),
     );

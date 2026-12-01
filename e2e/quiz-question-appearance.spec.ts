@@ -28,7 +28,7 @@ const general = {
   background: { kind: 'image' as const, image: image('e2e-general', 'Fondo general de la ciudad') },
   overlay: { mode: 'manual' as const, strength: 0.85 },
   accent: '#a89bff',
-  introHtml: '<p>Una niebla espesa cubre el laboratorio.</p>',
+  introHtml: '<p>Una niebla espesa cubre el observatorio.</p>',
 };
 
 /** Todo lo de Cloudinary se responde con un píxel: la prueba no sale a la red y el fondo «carga». */

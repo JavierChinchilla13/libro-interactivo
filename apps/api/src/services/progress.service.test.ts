@@ -62,7 +62,7 @@ const completeGame = (
   service.recordGameCompletion({
     ...input,
     sessionId: new Types.ObjectId().toString(),
-    endingKey: 'evacuacion',
+    endingKey: 'faro',
     at: AT,
   });
 

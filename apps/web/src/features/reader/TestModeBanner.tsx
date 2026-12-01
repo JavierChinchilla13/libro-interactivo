@@ -66,9 +66,10 @@ function useViewedEntry(entries: readonly LibraryEntry[]): LibraryEntry | undefi
  * Franja de «Modo prueba», solo para el equipo (EDITOR y ADMIN) dentro del panel del lector: lo que juega o abre aquí
  * no cuenta para las estadísticas ni para los lectores. Dice además si el libro que se está viendo aún no está
  * publicado (lo decide la biblioteca con `unpublished`), da el camino de vuelta a administración y permite reiniciar el
- * progreso de prueba propio, con confirmación en la misma franja.
+ * progreso de prueba propio, con confirmación en la misma franja. `compact` (en el juego, a pantalla completa) la deja
+ * en una línea y guarda las acciones tras «Opciones».
  */
-export function TestModeBanner() {
+export function TestModeBanner({ compact = false }: { compact?: boolean }) {
   const client = useQueryClient();
   const draft = useSearchParams()[0].get('fuente') === 'borrador';
   const library = useLibrary();
@@ -76,6 +77,7 @@ export function TestModeBanner() {
   const unpublished = entry?.unpublished !== undefined;
 
   const [confirming, setConfirming] = useState(false);
+  const [open, setOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -98,12 +100,20 @@ export function TestModeBanner() {
       role="status"
       data-testid="test-mode-banner"
       // Compacta en el celular (texto de 13 px y botones lado a lado); el área de toque de los botones sigue en 44 px.
-      className="border-b-2 border-warning bg-surface-alt px-4 py-1.5 text-[13px] leading-4 sm:py-3 sm:text-sm sm:leading-normal"
+      className={`test-mode-banner border-b-2 border-warning bg-surface-alt text-[13px] leading-4 ${compact ? 'game-banner' : 'px-4 py-1.5 sm:py-3 sm:text-sm sm:leading-normal'}`}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && confirming) setConfirming(false);
+        if (event.key !== 'Escape') return;
+        if (confirming) setConfirming(false);
+        else setOpen(false);
       }}
     >
-      <div className="mx-auto flex w-full max-w-[var(--token-page-max)] flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+      <div
+        className={
+          compact
+            ? 'game-banner-row'
+            : 'mx-auto flex w-full max-w-[var(--token-page-max)] flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4'
+        }
+      >
         <p className="min-w-0 [overflow-wrap:anywhere]">
           <span
             aria-hidden="true"
@@ -112,7 +122,9 @@ export function TestModeBanner() {
             Prueba
           </span>
           <span className="font-medium">
-            Modo prueba: nada de esto cuenta para las estadísticas ni para los lectores.
+            {compact
+              ? 'Modo prueba: nada de esto cuenta.'
+              : 'Modo prueba: nada de esto cuenta para las estadísticas ni para los lectores.'}
           </span>
           {draft ? (
             // Una prueba del BORRADOR: lo que se ve es el borrador del quiz, no lo que ven los lectores.
@@ -122,7 +134,27 @@ export function TestModeBanner() {
             <span className="ml-1">Este libro aún no está publicado: los lectores no lo ven.</span>
           ) : null}
         </p>
-        <div className="grid grid-cols-2 gap-2 lg:flex lg:shrink-0 lg:flex-nowrap lg:items-center">
+        {compact ? (
+          <button
+            type="button"
+            className="game-banner-toggle"
+            aria-expanded={open}
+            onClick={() => {
+              setOpen((current) => !current);
+              setConfirming(false);
+            }}
+          >
+            Opciones
+          </button>
+        ) : null}
+        <div
+          hidden={compact && !open}
+          className={
+            compact
+              ? 'game-banner-menu grid grid-cols-1 gap-2'
+              : 'grid grid-cols-2 gap-2 lg:flex lg:shrink-0 lg:flex-nowrap lg:items-center'
+          }
+        >
           {confirming ? (
             <div
               role="group"

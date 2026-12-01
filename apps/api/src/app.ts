@@ -205,7 +205,7 @@ export function createApp(
   const progress = createProgressService({ requireQrUnlock: deps.env.REQUIRE_QR_UNLOCK });
   const quizzes = createQuizService({ progress, clock, random: deps.random ?? cryptoRandomInt });
   const library = createLibraryService({ progress, quizzes });
-  const game = createGameService({ progress, clock });
+  const game = createGameService({ progress, clock, random: deps.random ?? cryptoRandomInt });
   const quizPublisher = createQuizPublishService({ clock, quizzes });
   const requireUnlocked = createRequireUnlocked(progress);
   const quizAdmin = createQuizAdminService({ clock });

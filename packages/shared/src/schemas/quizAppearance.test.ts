@@ -29,7 +29,7 @@ const image = {
   url: 'https://res.cloudinary.com/demo/image/upload/libro/quiz-bg/abc.jpg',
   width: 1920,
   height: 1080,
-  alt: 'Pasillo de un laboratorio',
+  alt: 'Pasillo de un observatorio',
 };
 const video = {
   provider: 'cloudinary' as const,

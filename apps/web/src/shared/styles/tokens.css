@@ -12,6 +12,8 @@
   --token-bg: #06142b;
   --token-surface: #0b2142;
   --token-surface-alt: #123057;
+  /* Niebla azul: la luz del ambiente del juego. */
+  --token-haze: #0d4a7f;
   /* Hundido: bandas más oscuras que el fondo para dar ritmo a la página sin recurrir a tarjetas. */
   --token-sunken: #040f22;
   --token-text: #e8f5ff;

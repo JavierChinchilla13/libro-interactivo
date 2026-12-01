@@ -47,7 +47,7 @@ async function world(options: Parameters<typeof staffWorld>[0] = {}) {
   return { ...w, bookId, quizId: quiz._id.toString(), visitor: supertest(w.app) };
 }
 
-const WIN = ['derecha', 'escaleras', 'ruta-a', 'esconderse', 'seguir'];
+const WIN = ['playa', 'sendero', 'calma', 'subir'];
 const playGame = async (
   agent: { post: (u: string) => supertest.Test },
   bookId: string,
@@ -60,7 +60,7 @@ const playGame = async (
   for (const choiceId of choices) {
     const res = await agent
       .post(`/api/game/sessions/${session.sessionId}/choices`)
-      .send({ choiceId })
+      .send({ choiceId, sceneId: session.scene.id })
       .expect(200);
     session = gameSessionResponseSchema.parse(res.body);
   }

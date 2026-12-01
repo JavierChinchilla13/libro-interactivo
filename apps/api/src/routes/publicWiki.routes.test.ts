@@ -382,7 +382,7 @@ describe('GET /api/wiki/entries/:entryId', () => {
     const entry = await add({
       kind: 'place',
       name: 'Sala',
-      group: 'Sala de experimentación',
+      group: 'Cúpula de las lentes',
       summary: 'Un lugar',
       bodyHtml: '<p>Texto</p>',
       fields: [{ label: 'Piso', value: '3' }],
@@ -392,7 +392,7 @@ describe('GET /api/wiki/entries/:entryId', () => {
     const body = publicWikiEntryResponseSchema.parse(res.body);
     expect(body.entry).toMatchObject({
       name: 'Sala',
-      group: 'Sala de experimentación',
+      group: 'Cúpula de las lentes',
       bodyHtml: '<p>Texto</p>',
       fields: [{ label: 'Piso', value: '3' }],
     });

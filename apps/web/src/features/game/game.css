@@ -1,0 +1,1537 @@
+/*
+ * El juego, a pantalla completa. A un lado, la lectura (texto por páginas y decisiones); al otro, la escena y la esfera
+ * del jugador. En vertical, uno encima de otro. Solo CSS (sin GSAP ni video) y solo `transform`/`opacity` en lo que se
+ * mueve. Todo color sale de los tokens. Se carga con el marco del juego.
+ *
+ * Zona para la ilustradora: el plano 16:9 cubre la pantalla; la columna de lectura tapa su parte izquierda
+ * (`--game-column`). Las medidas coinciden con `COLUMN_LAYOUTS` de `@libro/game-core` (layout.ts); una prueba lo
+ * comprueba.
+ */
+.game-root {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--token-sunken);
+}
+
+.game-screen {
+  --pad: clamp(0.75rem, 0.2rem + 2vw, 3rem);
+  --safe-top: env(safe-area-inset-top);
+  --game-column: min(56%, 56rem);
+  position: relative;
+  /* Las capas del juego (escena, velo, piezas) tienen su propio orden. */
+  isolation: isolate;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  grid-template-columns: minmax(0, var(--game-column)) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'bar stage'
+    'text stage'
+    'foot stage';
+  padding: var(--safe-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  font-size: clamp(0.9375rem, 0.5rem + 0.58vw + 0.34vh, 1.625rem);
+  overflow-wrap: anywhere;
+}
+.game-screen:focus {
+  outline: none;
+}
+/* Tocar dos veces seguidas pasa dos páginas, no amplía la pantalla. */
+.game-screen :is(button, a, label) {
+  touch-action: manipulation;
+}
+.game-screen [hidden] {
+  display: none;
+}
+/* El velo de la columna: la lectura siempre contrasta, haya la imagen que haya detrás. */
+.game-screen::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  width: calc(var(--game-column) + 9rem);
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--token-sunken) 96%, transparent) calc(100% - 11rem),
+    color-mix(in srgb, var(--token-sunken) 70%, transparent) calc(100% - 5rem),
+    transparent
+  );
+}
+
+/* ---- Ambiente provisional (mientras no haya imágenes de la historia): uno por cada estado ---- */
+.game-amb {
+  position: absolute;
+  inset: 0;
+  z-index: -4;
+  background:
+    radial-gradient(
+      ellipse 62% 55% at 72% 34%,
+      color-mix(in srgb, var(--game-tint, var(--token-surface-alt)) 55%, var(--token-haze)),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 46% 38% at 94% 88%,
+      color-mix(in srgb, var(--token-accent) 22%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 70% 36% at 38% 108%,
+      color-mix(in srgb, var(--token-primary) 18%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(var(--token-bg), var(--token-sunken));
+}
+.game-amb::before {
+  /* Polvo suspendido: dos tramas de puntos desfasadas. */
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--token-text) 55%, transparent) 0 1px,
+      transparent 1.6px
+    ),
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--token-accent) 55%, transparent) 0 1px,
+      transparent 1.8px
+    );
+  background-size:
+    97px 89px,
+    163px 149px;
+  background-position:
+    13px 7px,
+    61px 83px;
+  mask-image: radial-gradient(ellipse 75% 70% at 66% 40%, black, transparent);
+  opacity: 0.55;
+}
+.game-amb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 120% 100% at 50% 45%,
+    transparent 55%,
+    color-mix(in srgb, black 72%, transparent)
+  );
+}
+[data-mood='gloomy'] > .game-amb-mood {
+  background:
+    radial-gradient(
+      ellipse 90% 46% at 50% 112%,
+      color-mix(in srgb, var(--token-danger) 38%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 50% 40% at 78% 22%,
+      color-mix(in srgb, var(--token-accent) 20%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 55% 34% at 82% 58%,
+      color-mix(in srgb, var(--token-danger) 18%, transparent),
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 60% 34% at 74% 18%,
+      color-mix(in srgb, var(--token-danger) 24%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(color-mix(in srgb, var(--token-bg) 40%, black), black);
+}
+[data-mood='gloomy'] > .game-amb-mood::before {
+  background-image:
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--token-danger) 55%, transparent) 0 1px,
+      transparent 1.8px
+    ),
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--token-warning) 35%, transparent) 0 1px,
+      transparent 1.6px
+    );
+  mask-image: linear-gradient(transparent 35%, black);
+}
+[data-mood='gloomy'] > .game-amb-mood::after {
+  background: radial-gradient(
+    ellipse 100% 90% at 50% 55%,
+    transparent 48%,
+    color-mix(in srgb, black 66%, transparent)
+  );
+}
+[data-mood='bright'] > .game-amb-mood {
+  background:
+    radial-gradient(
+      ellipse 48% 56% at 74% 40%,
+      color-mix(in srgb, var(--token-text) 78%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 80% 70% at 72% 42%,
+      color-mix(in srgb, var(--token-primary) 55%, transparent),
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 55% 55% at 96% 4%,
+      color-mix(in srgb, var(--token-accent) 65%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 70% 40% at 40% 110%,
+      color-mix(in srgb, var(--token-success) 30%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(var(--token-haze), var(--token-surface));
+}
+[data-mood='bright'] > .game-amb-mood::before {
+  --glint: color-mix(in srgb, var(--token-text) 75%, transparent);
+  --haze: color-mix(in srgb, var(--token-primary) 34%, transparent);
+  background:
+    radial-gradient(circle at 63% 18%, var(--glint) 0 0.18rem, transparent 0.55rem),
+    radial-gradient(circle at 91% 31%, var(--glint) 0 0.1rem, transparent 0.4rem),
+    radial-gradient(circle at 78% 66%, var(--glint) 0 0.26rem, transparent 0.8rem),
+    radial-gradient(circle at 57% 82%, var(--glint) 0 0.08rem, transparent 0.35rem),
+    radial-gradient(circle at 96% 74%, var(--glint) 0 0.14rem, transparent 0.5rem),
+    radial-gradient(circle at 69% 49%, var(--haze) 0 1.5rem, transparent 4.5rem),
+    radial-gradient(circle at 88% 12%, var(--haze) 0 0.8rem, transparent 3rem),
+    radial-gradient(circle at 61% 61%, var(--haze) 0 0.4rem, transparent 2rem),
+    radial-gradient(circle at 84% 90%, var(--haze) 0 2rem, transparent 6rem);
+  mask-image: none;
+  opacity: 0.75;
+}
+[data-mood='bright'] > .game-amb-mood::after {
+  background: radial-gradient(
+    ellipse 130% 110% at 55% 45%,
+    transparent 60%,
+    color-mix(in srgb, var(--token-sunken) 55%, transparent)
+  );
+}
+
+/* ---- Escena: un plano 16:9 que cubre su hueco; las zonas clicables van en % del plano ---- */
+.game-art {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  overflow: hidden;
+  container-type: size;
+}
+.game-art-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  opacity: 0.35;
+}
+.game-stage {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  inline-size: max(100cqw, calc(100cqh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  translate: -50% -50%;
+  overflow: hidden;
+  contain: layout paint;
+}
+.game-layer {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.game-shape-circle {
+  border-radius: 50%;
+}
+.game-shape-rect {
+  border-radius: 4px;
+}
+.game-shape-triangle {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.game-hotspot {
+  position: absolute;
+  z-index: 50;
+  cursor: pointer;
+  border: 1px dashed transparent;
+  background: transparent;
+  padding: 0;
+}
+.game-hotspot:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--token-primary) 70%, transparent);
+  background: color-mix(in srgb, var(--token-primary) 12%, transparent);
+}
+.game-hotspot-label {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.8rem;
+  background: var(--token-bg);
+  border: 1px solid var(--token-line);
+  opacity: 0;
+  pointer-events: none;
+}
+.game-hotspot-label[data-visible] {
+  opacity: 1;
+}
+/* Capa de ambiente sobre la escena: la imagen de la historia o un tinte. */
+.game-mood {
+  position: absolute;
+  inset: 0;
+  /* Por encima de cualquier capa de la escena (el escenario encierra su propio orden). */
+  z-index: 1000;
+  pointer-events: none;
+}
+.game-mood[data-mood='gloomy']:not([data-image]) {
+  background: linear-gradient(
+    color-mix(in srgb, color-mix(in srgb, var(--token-danger) 14%, black) 50%, transparent),
+    color-mix(in srgb, black 70%, transparent)
+  );
+}
+/* Sin imagen de la historia no hay nada que teñir: el ambiente de la pantalla ya dice cómo acabó. */
+.game-art:not([data-image]) > .game-stage > .game-mood:not([data-image]) {
+  background: none;
+}
+.game-mood[data-mood='bright']:not([data-image]) {
+  background: radial-gradient(
+    circle at 70% 36%,
+    color-mix(in srgb, var(--token-text) 35%, transparent),
+    color-mix(in srgb, var(--token-primary) 16%, transparent) 55%,
+    transparent
+  );
+}
+
+/* ---- Barra, herramientas y avisos ---- */
+.game-bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: calc(var(--pad) * 0.6) var(--pad) 0;
+}
+.game-icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.game-screen .btn {
+  font-size: max(0.875rem, 0.82em);
+}
+.game-screen .btn-lg {
+  font-size: max(1rem, 0.95em);
+}
+.game-screen .option {
+  border: 1px solid var(--token-border);
+  border-radius: var(--token-radius-md);
+}
+.game-screen .option:has(input:checked) {
+  border-color: var(--token-primary);
+  background: color-mix(in srgb, var(--token-primary) 14%, var(--token-surface));
+  box-shadow: inset 0 0 0 1px var(--token-primary);
+}
+@media (hover: hover) and (pointer: fine) {
+  .game-screen .option:not(.game-choice-locked):hover {
+    border-color: var(--token-primary);
+  }
+}
+/* Los botones no se parten letra a letra. */
+.game-bar .btn,
+.game-pager .btn,
+.game-report-actions .btn {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+.game-exit {
+  background: color-mix(in srgb, var(--token-sunken) 80%, transparent);
+}
+.game-tools {
+  position: absolute;
+  top: calc(var(--safe-top) + var(--pad) * 0.6);
+  right: calc(env(safe-area-inset-right) + var(--pad) * 0.6);
+  z-index: 2;
+  display: flex;
+  gap: 0.5rem;
+}
+.game-round {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border: 1px solid var(--token-border);
+  border-radius: var(--token-radius-pill);
+  background: color-mix(in srgb, var(--token-sunken) 80%, transparent);
+  color: var(--token-text);
+  cursor: pointer;
+  transition:
+    scale var(--token-dur-press) var(--token-ease-out),
+    border-color var(--token-dur-fast) ease;
+}
+.game-round:active {
+  scale: 0.96;
+}
+@media (hover: hover) and (pointer: fine) {
+  .game-round:hover {
+    border-color: var(--token-primary);
+  }
+}
+.game-mute[aria-pressed='true'] {
+  color: var(--token-muted);
+}
+.game-error {
+  position: absolute;
+  top: calc(var(--safe-top) + 4.25rem);
+  left: var(--pad);
+  z-index: 3;
+  max-width: min(30rem, calc(100% - var(--pad) * 2));
+  border-radius: var(--token-radius-sm);
+  background: var(--token-bg);
+}
+
+/* ---- Lectura: texto por páginas ---- */
+.game-text-area {
+  grid-area: text;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: calc(var(--pad) * 0.6) var(--pad);
+}
+.game-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+/* Bienvenida y desenlace: título, texto y acción juntos, en el centro de la columna. */
+.game-column[data-grouped] {
+  justify-content: center;
+}
+.game-column[data-grouped] > .game-scroll {
+  flex: 0 1 auto;
+}
+.game-lead,
+.game-actions {
+  display: flow-root;
+  flex: none;
+}
+.game-actions {
+  padding-top: 0.9em;
+  font-family: var(--token-font-sans);
+}
+.game-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  /* El aro de foco cabe dentro sin tocar el texto ni mover su sitio. */
+  margin: -0.35rem;
+  padding: 0.35rem;
+  overflow: hidden;
+  border-radius: var(--token-radius-sm);
+  font-family: var(--token-font-read);
+  font-size: 1.08em;
+  line-height: 1.55;
+}
+.game-scroll:focus-visible {
+  outline: 2px solid var(--token-primary);
+  outline-offset: -2px;
+}
+.game-scroll[data-soft-focus]:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--token-primary) 35%, transparent);
+}
+/* Una frase más larga que la pantalla ocupa su página y se desplaza: nunca se parte. */
+.game-scroll[data-oversize] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.game-text {
+  display: flow-root;
+  cursor: pointer;
+}
+.game-text p {
+  margin: 0 0 0.55em;
+  text-wrap: pretty;
+}
+.game-probe {
+  position: absolute;
+  inset: 0.35rem 0.35rem auto;
+  visibility: hidden;
+  pointer-events: none;
+}
+.game-caret {
+  display: inline-block;
+  width: 0.5ch;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: currentColor;
+  opacity: 0.6;
+}
+.game-pager {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  /* Alto fijo: el paginado lo resta antes de mostrarlo. */
+  height: 3.5rem;
+}
+.game-pager[data-empty] {
+  display: none;
+}
+.game-pager .btn {
+  font-size: 0.875rem;
+}
+.game-pager-count {
+  color: var(--token-muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.game-resolution {
+  margin: 0 0 0.5rem;
+  font-family: var(--token-font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--token-warning);
+}
+
+/* ---- Pie: decisiones y la acción de la pantalla ---- */
+.game-foot {
+  grid-area: foot;
+  display: grid;
+  align-content: end;
+  min-width: 0;
+  max-height: 62dvh;
+  overflow-y: auto;
+  padding: 3px var(--pad) calc(var(--pad) * 0.8);
+}
+.game-foot > * {
+  grid-area: 1 / 1;
+}
+.game-choices {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.game-choices:focus {
+  outline: none;
+}
+.game-choice {
+  min-height: 2.75rem;
+  flex-wrap: wrap;
+  background: color-mix(in srgb, var(--token-surface) 94%, transparent);
+  line-height: 1.35;
+}
+/* La lista se desplaza si no cabe: el contorno de foco se dibuja por dentro. */
+.game-choice:focus-visible {
+  outline-offset: -3px;
+}
+.game-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: center;
+  gap: 0.6rem;
+}
+.game-hint {
+  display: block;
+  flex-basis: 100%;
+  font-size: 0.8125em;
+  color: var(--token-muted);
+}
+/* Decisiones bloqueadas: en gris, con su aviso, sin respuesta al clic. */
+.game-choice-locked {
+  cursor: not-allowed;
+  color: var(--token-muted);
+  border-style: dashed;
+}
+.game-choice-locked:hover {
+  background: color-mix(in srgb, var(--token-surface) 94%, transparent);
+}
+/* Decisión por sonido: subtítulos mientras suenan. */
+.game-sounds {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.game-sounds li {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--token-line);
+  border-radius: var(--token-radius-sm);
+  background: var(--token-bg);
+  color: var(--token-muted);
+}
+.game-sounds li[data-playing] {
+  border-color: var(--token-primary);
+  color: var(--token-text);
+}
+.game-sound-number {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Esfera y reloj ---- */
+.game-sphere {
+  grid-area: stage;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.75rem;
+  pointer-events: none;
+}
+.game-sphere fieldset {
+  pointer-events: auto;
+}
+.game-orb-frame {
+  position: relative;
+  display: grid;
+  flex: 0 1 auto;
+  place-items: center;
+  inline-size: min(100%, 58dvh);
+  min-height: 0;
+  aspect-ratio: 1;
+}
+/* Con una imagen de la historia detrás, la esfera cede el sitio: abajo y más pequeña. */
+.game-screen[data-view='scene']:has(.game-art[data-image]) .game-sphere {
+  justify-content: flex-end;
+  align-items: flex-end;
+}
+.game-screen[data-view='scene']:has(.game-art[data-image]) .game-orb-frame {
+  inline-size: min(45%, 28dvh);
+}
+/*
+ * Esfera-avatar: solo CSS (degradado radial + resplandor + pulso suave); el color sale de --orb-hue. Su resplandor es
+ * una excepción pedida por la autora: es el avatar, no una superficie de interfaz.
+ */
+.game-orb {
+  --token-orb-glow:
+    0 0 0.9rem hsl(var(--orb-hue, 210) 100% 60% / 0.55),
+    0 0 2.2rem hsl(var(--orb-hue, 210) 100% 55% / 0.28);
+  display: inline-block;
+  flex: none;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 30%,
+    hsl(var(--orb-hue, 210) 100% 92%) 0,
+    hsl(var(--orb-hue, 210) 90% 64%) 26%,
+    hsl(var(--orb-hue, 210) 85% 42%) 62%,
+    hsl(var(--orb-hue, 210) 80% 22%) 100%
+  );
+  box-shadow: var(--token-orb-glow);
+  animation: game-orb-pulse 3.2s ease-in-out infinite;
+}
+/* El avatar: el lienzo animado ocupa todo el marco; la esfera de CSS es la de respaldo. */
+.game-avatar {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.game-orb-avatar {
+  inline-size: 48%;
+  aspect-ratio: 1;
+}
+.game-avatar-canvas {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.game-avatar:not([data-live]) > .game-avatar-canvas {
+  visibility: hidden;
+}
+.game-avatar[data-live] > .game-orb-avatar {
+  visibility: hidden;
+  animation: none;
+}
+.game-orb-chip {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  animation: none;
+  box-shadow: none;
+}
+.game-orb-gone {
+  animation: none;
+  opacity: 0;
+  transition: opacity 600ms var(--token-ease-out);
+}
+@keyframes game-orb-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.07);
+    opacity: 1;
+  }
+}
+/* Cuenta regresiva: un aro que se vacía de forma lineal, sin parpadeos. */
+.game-timer {
+  position: absolute;
+  inset: 0;
+}
+.game-timer-track {
+  position: absolute;
+  inset: 6%;
+  inline-size: 88%;
+  block-size: 88%;
+  rotate: -90deg;
+  fill: none;
+  stroke-linecap: round;
+}
+.game-timer-rail {
+  stroke: var(--token-line);
+  stroke-width: 1;
+}
+.game-timer-bar {
+  stroke: var(--token-primary);
+  stroke-width: 2;
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc(100 - var(--timer-from, 1) * 100);
+}
+.game-timer-bar[data-running] {
+  animation: game-timer-run var(--timer-ms, 5s) linear var(--timer-delay, 0ms) both;
+}
+@keyframes game-timer-run {
+  from {
+    stroke-dashoffset: calc(100 - var(--timer-from, 1) * 100);
+  }
+  to {
+    stroke-dashoffset: 100;
+  }
+}
+.game-timer-seconds {
+  position: absolute;
+  padding: 0.05em 0.45em;
+  border-radius: var(--token-radius-pill);
+  background: color-mix(in srgb, var(--token-sunken) 80%, transparent);
+  top: 96%;
+  left: 50%;
+  translate: -50% 0;
+  margin: 0;
+  font-family: var(--token-font-display);
+  font-synthesis: none;
+  font-size: 1.35em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.game-timer-seconds[data-waiting] {
+  color: var(--token-muted);
+}
+
+/* ---- Bienvenida y modo ---- */
+.game-form {
+  display: contents;
+}
+.game-welcome h1,
+.game-mode h1,
+.game-closing h2,
+.game-report-head h2 {
+  margin: 0;
+  font-family: var(--token-font-display);
+  font-synthesis: none;
+  font-weight: var(--token-weight-display);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.game-welcome h1 {
+  margin-bottom: 0.7em;
+  font-size: clamp(1.25rem, 0.4rem + 2.2vw + 0.8vh, 3.25rem);
+}
+.game-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+  margin-block: auto;
+}
+.game-mode h1 {
+  font-size: clamp(1.125rem, 0.5rem + 1.3vw + 0.5vh, 2.25rem);
+}
+.game-screen[data-view='setup'] .game-form > .game-text-area {
+  overflow-y: auto;
+}
+.game-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.game-fieldset legend {
+  margin-bottom: 0.5em;
+  padding: 0;
+  font-weight: 600;
+}
+.game-options-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.game-screen[data-view='setup'] {
+  grid-template-areas:
+    'bar stage'
+    'text stage'
+    'foot colors';
+}
+.game-colors-area {
+  grid-area: colors;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 0.75rem calc(var(--pad) * 0.8);
+}
+.game-colors .game-options-row {
+  justify-content: center;
+}
+/* El color se elige con su propia ficha (borde, letra y esfera); la casilla redonda sobra. */
+.game-colors .game-setup-option {
+  position: relative;
+  gap: 0.45rem;
+  padding-inline: 0.8rem;
+}
+.game-colors input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.game-colors .game-setup-option:has(input:checked) {
+  font-weight: 600;
+}
+.game-colors .game-setup-option:has(input:focus-visible) {
+  outline: 3px solid var(--token-primary);
+  outline-offset: 2px;
+}
+.game-setup-option {
+  inline-size: auto;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  min-height: 2.75rem;
+  background: color-mix(in srgb, var(--token-surface) 92%, transparent);
+}
+.game-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.game-check input {
+  appearance: none;
+  flex: none;
+  inline-size: 1.35rem;
+  block-size: 1.35rem;
+  margin-top: 0.1em;
+  border: 2px solid var(--token-border);
+  border-radius: var(--token-radius-xs);
+  background: transparent center / 75% no-repeat;
+  cursor: pointer;
+}
+.game-check input:checked {
+  border-color: var(--token-primary);
+  background-color: var(--token-primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2304152b' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+}
+
+/* ---- Desenlace e informe ---- */
+.game-closing {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+}
+.game-closing h2,
+.game-report-head h2 {
+  font-family: var(--token-font-display);
+  font-synthesis: none;
+  font-size: clamp(1.125rem, 0.4rem + 1.2vw + 0.5vh, 2.25rem);
+}
+.game-closing p {
+  margin: 0;
+}
+.game-category {
+  font-family: var(--token-font-sans);
+  font-size: 0.875em;
+  font-weight: 600;
+  color: var(--token-muted);
+}
+.game-screen[data-view='report'] {
+  font-size: clamp(0.875rem, 0.45rem + 0.42vw + 0.28vh, 1.375rem);
+}
+.game-report-view {
+  display: flex;
+  grid-area: text;
+  grid-row: 2 / -1;
+  flex-direction: column;
+  gap: 1em;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(var(--pad) * 0.6) var(--pad) calc(var(--pad) * 0.8);
+}
+.game-report-view > :first-child {
+  margin-top: auto;
+}
+.game-report-view > :last-child {
+  margin-bottom: auto;
+}
+.game-report-view > * {
+  flex: none;
+}
+/* Queda informe por debajo: el borde inferior se desvanece. */
+.game-report-view[data-more] {
+  mask-image: linear-gradient(black calc(100% - 3.5rem), transparent);
+}
+.game-report-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+}
+.game-report-head p {
+  margin: 0;
+}
+.game-report {
+  padding: 0.9em 1.1em;
+  border: 1px solid var(--token-line);
+  border-radius: var(--token-radius-md);
+  background: color-mix(in srgb, var(--token-surface) 92%, transparent);
+  box-shadow: var(--token-elev-2);
+}
+.game-report h3 {
+  margin: 0 0 0.6em;
+  font-size: 1em;
+  font-weight: 600;
+}
+.game-report h3:focus:not(:focus-visible) {
+  outline: none;
+}
+.game-report-list {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0 1em;
+  margin: 0;
+}
+.game-report-row {
+  display: flex;
+  grid-column: span 6;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1em;
+  min-width: 0;
+  padding: 0.35em 0;
+  border-bottom: 1px solid var(--token-line);
+}
+.game-report-row:last-child {
+  border-bottom: 0;
+}
+.game-report-row dt {
+  flex: none;
+  max-width: 50%;
+  overflow-wrap: normal;
+  color: var(--token-muted);
+}
+.game-report-row dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.game-report-row[data-field='result'] dd {
+  font-weight: 600;
+}
+.game-report-head p:not(.game-category) {
+  font-family: var(--token-font-read);
+}
+/* Las tres cifras de la partida en tres columnas, separadas por filetes y con sus rótulos a la misma altura. */
+.game-report-row:is([data-field='duration'], [data-field='decisions'], [data-field='detections']) {
+  grid-column: span 2;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.15em;
+  padding: 0.55em 0.4em;
+  text-align: center;
+}
+.game-report-row:is([data-field='decisions'], [data-field='detections']) {
+  border-inline-start: 1px solid var(--token-line);
+}
+.game-report-row:is([data-field='duration'], [data-field='decisions'], [data-field='detections'])
+  dd {
+  flex: none;
+  order: -1;
+  font-family: var(--token-font-display);
+  font-synthesis: none;
+  font-size: 1.1em;
+  line-height: 1.3;
+  text-align: center;
+}
+.game-report-row:is([data-field='duration'], [data-field='decisions'], [data-field='detections'])
+  dt {
+  max-width: none;
+  font-size: 0.8em;
+  line-height: 1.25;
+}
+.game-report-row[data-field='profile'] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.2em;
+}
+.game-report-row[data-field='profile'] dd {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  text-align: left;
+}
+.game-report-row[data-field='profile'] strong {
+  font-family: var(--token-font-display);
+  font-synthesis: none;
+  font-weight: var(--token-weight-display);
+  font-size: 1.25em;
+  color: var(--token-primary);
+}
+.game-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+/* Pantalla apaisada y baja de computadora: la tarjeta se aprieta para no desplazarse. */
+@media (orientation: landscape) and (min-height: 501px) and (max-height: 800px) {
+  .game-report-view {
+    gap: 0.7em;
+  }
+  .game-report {
+    padding-block: 0.65em;
+  }
+  .game-report h3 {
+    margin-bottom: 0.3em;
+  }
+  .game-report-row {
+    padding-block: 0.2em;
+  }
+  .game-report-row:is(
+    [data-field='duration'],
+    [data-field='decisions'],
+    [data-field='detections']
+  ) {
+    padding-block: 0.35em;
+  }
+}
+
+/* ---- Avisos de pantalla, carga y errores ---- */
+.game-card {
+  grid-column: 1 / -1;
+  grid-row: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  width: min(36rem, calc(100% - var(--pad) * 2));
+  max-height: calc(100% - var(--pad));
+  margin: auto;
+  overflow-y: auto;
+}
+.game-notice {
+  background: var(--token-surface);
+}
+.game-rotate-icon {
+  display: block;
+  inline-size: 2.25rem;
+  block-size: 1.5rem;
+  border: 2px solid currentColor;
+  border-radius: 0.3rem;
+  transform: rotate(0deg);
+  animation: game-rotate-hint 2.4s ease-in-out infinite alternate;
+}
+@keyframes game-rotate-hint {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+/* ---- Franja «Modo prueba» compacta: una línea; las acciones, tras «Opciones» ---- */
+.game-banner {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  /* En un iPhone con muesca la franja queda por debajo de la barra de estado. */
+  padding: env(safe-area-inset-top) 0.75rem 0;
+}
+/* Bajo la franja ya no hace falta apartarse otra vez del borde de arriba. */
+.game-banner ~ .game-screen {
+  --safe-top: 0px;
+}
+.game-banner-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 1.875rem;
+}
+.game-banner-row > p {
+  margin: 0;
+  padding-block: 0.25rem;
+}
+.game-banner-toggle {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--token-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+/* Área de toque de 44 px sin engordar la franja. */
+.game-banner-toggle::after {
+  content: '';
+  position: absolute;
+  inset: -0.8rem -0.5rem;
+}
+.game-banner-menu {
+  position: absolute;
+  top: 100%;
+  right: 0.5rem;
+  width: min(22rem, calc(100vw - 1rem));
+  padding: 0.75rem;
+  border: 1px solid var(--token-warning);
+  border-radius: var(--token-radius-sm);
+  background: var(--token-surface-alt);
+  box-shadow: var(--token-elev-2);
+}
+.game-banner > p {
+  position: absolute;
+  top: 100%;
+  left: 0.5rem;
+  max-width: min(28rem, calc(100vw - 1rem));
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--token-radius-sm);
+  background: var(--token-surface-alt);
+}
+
+/* ============ Teléfono en horizontal: el texto usa todo el alto y las decisiones pasan bajo la esfera ============ */
+@media (orientation: landscape) and (max-height: 500px) {
+  .game-screen {
+    --pad: 0.75rem;
+    --game-column: 56.5%;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'bar stage'
+      'text stage'
+      'text foot';
+    font-size: 0.875rem;
+  }
+  .game-screen::before {
+    width: calc(var(--game-column) + 4rem);
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--token-sunken) 96%, transparent) calc(100% - 4.5rem),
+      transparent
+    );
+  }
+  .game-bar {
+    padding-top: 0.4rem;
+  }
+  .game-tools {
+    top: calc(var(--safe-top) + 0.4rem);
+    right: calc(env(safe-area-inset-right) + 0.4rem);
+  }
+  .game-text-area {
+    padding-block: 0.4rem 0.5rem;
+  }
+  /* El paginado sube a la barra: así no quita líneas al texto. */
+  .game-pager {
+    position: absolute;
+    top: calc(var(--safe-top) + 0.4rem);
+    right: calc(100% - var(--game-column) + 0.5rem);
+    height: 2.75rem;
+  }
+  .game-foot {
+    max-height: 66dvh;
+    padding: 3px 0.6rem 0.6rem 0.25rem;
+  }
+  .game-choices {
+    gap: 0.4rem;
+  }
+  .game-choice {
+    padding-block: 0.35em;
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+  .game-sphere {
+    flex-direction: row;
+    gap: 0.5rem;
+    padding: 0.25rem 6.75rem 0.25rem 0.25rem;
+  }
+  .game-orb-frame {
+    inline-size: auto;
+    block-size: 100%;
+    max-block-size: 11rem;
+  }
+  .game-timer-seconds {
+    top: 50%;
+    left: 98%;
+    translate: 0 -50%;
+  }
+  .game-screen[data-view='scene']:has(.game-art[data-image]) .game-orb-frame {
+    inline-size: auto;
+    max-block-size: 6rem;
+  }
+  .game-colors-area {
+    padding: 0 0.5rem 0.6rem;
+  }
+  /* El aviso de la decisión va con respaldo: detrás está la escena. */
+  .game-screen[data-view='scene'] .game-foot .game-gate {
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--token-radius-md);
+    background: color-mix(in srgb, var(--token-sunken) 86%, transparent);
+  }
+  .game-screen[data-view='setup'] .game-sphere {
+    flex-direction: column;
+    padding: 3.25rem 0.5rem 0.25rem;
+  }
+  .game-screen[data-view='setup'] .game-orb-frame {
+    inline-size: auto;
+    block-size: 100%;
+  }
+  .game-screen[data-view='setup'] .game-foot {
+    padding-left: var(--pad);
+  }
+  .game-welcome h1 {
+    margin-bottom: 0.4em;
+    font-size: 1.25rem;
+  }
+  .game-actions {
+    padding-top: 0.5em;
+  }
+  .game-mode {
+    gap: 0.4em;
+  }
+  .game-mode h1 + .game-hint {
+    display: none;
+  }
+  .game-setup-option {
+    gap: 0.4rem;
+    padding: 0.35rem 0.6rem;
+    font-size: 0.8125rem;
+  }
+  .game-options-row {
+    gap: 0.35rem;
+  }
+  .game-colors .game-options-row {
+    flex-wrap: nowrap;
+  }
+  .game-mode .game-check .game-hint {
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+  /* El informe usa todo el ancho en dos columnas. */
+  .game-screen[data-view='report'] {
+    font-size: 0.8125rem;
+  }
+  .game-screen[data-view='report'] .game-sphere {
+    display: none;
+  }
+  .game-screen[data-view='report'] .game-report-view {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    grid-template-rows: auto 1fr;
+    align-content: start;
+    gap: 0.5rem 0.75rem;
+    padding-block: 0.4rem 0.6rem;
+  }
+  .game-screen[data-view='report'] .game-report-view > * {
+    margin-block: 0;
+  }
+  .game-report {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    padding: 0.5em 0.7em;
+  }
+  .game-report h3 {
+    margin-bottom: 0.25em;
+  }
+  .game-report-row[data-field='cards']:has(+ [data-field='map']),
+  .game-report-row[data-field='cards'] + [data-field='map'],
+  .game-report-row[data-field='jail'],
+  .game-report-row[data-field='jail'] + [data-field='endings'] {
+    grid-column: span 3;
+  }
+  .game-report-actions {
+    grid-column: 1;
+    align-self: start;
+    gap: 0.4rem;
+  }
+  .game-report-actions .btn {
+    padding-inline: 0.9rem;
+    font-size: 0.8125rem;
+  }
+  .game-report-row {
+    padding-block: 0.2em;
+  }
+  .game-report-row:is(
+    [data-field='duration'],
+    [data-field='decisions'],
+    [data-field='detections']
+  ) {
+    padding-block: 0.25em;
+  }
+  .game-report-row[data-field='profile'] {
+    flex-direction: row;
+    gap: 0.5em;
+  }
+  .game-report-row[data-field='profile'] dd {
+    display: block;
+  }
+  .game-report-row[data-field='profile'] strong {
+    margin-right: 0.4em;
+    font-size: 1em;
+  }
+}
+
+/* ============ Vertical: barra, escena, texto y decisiones, uno encima de otro ============ */
+@media (orientation: portrait) {
+  .game-screen {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 0.5fr) minmax(0, 1fr) auto;
+    grid-template-areas:
+      'bar'
+      'stage'
+      'text'
+      'foot';
+    font-size: 0.9375rem;
+  }
+  .game-screen::before {
+    display: none;
+  }
+  .game-art {
+    position: relative;
+    inset: auto;
+    grid-area: stage;
+  }
+  .game-text-area,
+  .game-foot {
+    background: color-mix(in srgb, var(--token-sunken) 95%, transparent);
+  }
+  .game-foot {
+    max-height: 48dvh;
+  }
+  .game-sphere {
+    gap: 0.5rem;
+    padding: 0.25rem 0.75rem;
+  }
+  .game-orb-frame {
+    inline-size: auto;
+    block-size: 100%;
+    max-inline-size: 100%;
+  }
+  .game-timer-seconds {
+    top: 50%;
+    left: 98%;
+    translate: 0 -50%;
+  }
+  .game-screen[data-view='scene']:has(.game-art[data-image]) .game-orb-frame {
+    inline-size: auto;
+    block-size: 60%;
+  }
+  .game-screen[data-view='setup'] {
+    grid-template-rows: auto minmax(0, 0.45fr) minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'bar'
+      'stage'
+      'text'
+      'colors'
+      'foot';
+  }
+  .game-colors-area {
+    padding: 0.4rem 0.75rem;
+    background: color-mix(in srgb, var(--token-sunken) 95%, transparent);
+  }
+  /* El informe y su barra se leen sobre un velo: detrás puede estar el ambiente iluminado. */
+  .game-screen[data-view='report'] .game-bar,
+  .game-screen[data-view='report'] .game-report-view {
+    background: color-mix(in srgb, var(--token-sunken) 95%, transparent);
+  }
+  .game-colors .game-options-row {
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+  }
+  .game-setup-option {
+    gap: 0.45rem;
+    padding: 0.4rem 0.7rem;
+  }
+  .game-options-row {
+    gap: 0.4rem;
+  }
+  .game-screen[data-view='report'] {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'bar'
+      'text';
+  }
+  .game-screen[data-view='report'] .game-sphere {
+    display: none;
+  }
+  .game-screen[data-view='report'] .game-report-view {
+    grid-row: 2;
+  }
+  .game-bar {
+    padding-right: 7.5rem;
+  }
+}
+/* Pantallas verticales bajas: menos escena, más lectura. */
+@media (orientation: portrait) and (max-height: 700px) {
+  .game-screen[data-view='scene'] {
+    grid-template-rows: auto minmax(0, 0.28fr) minmax(0, 1fr) auto;
+    font-size: 0.875rem;
+  }
+  .game-choice {
+    padding-block: 0.4em;
+    font-size: 0.8125rem;
+  }
+  .game-screen[data-view='setup'] {
+    grid-template-rows: auto minmax(0, 0.22fr) minmax(0, 1fr) auto auto;
+    font-size: 0.875rem;
+  }
+  .game-screen[data-view='setup'] .game-setup-option {
+    font-size: 0.8125rem;
+  }
+  .game-mode {
+    gap: 0.6em;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .game-anim {
+    animation-duration: var(--game-duration, 5000ms);
+    animation-delay: var(--game-delay, 0ms);
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+    animation-direction: alternate;
+  }
+  .game-anim-float {
+    animation-name: game-float;
+  }
+  .game-anim-drift {
+    animation-name: game-drift;
+  }
+  .game-anim-pulse {
+    animation-name: game-pulse;
+  }
+  .game-anim-rise {
+    animation-name: game-rise;
+  }
+  .game-anim-sway {
+    animation-name: game-sway;
+  }
+  .game-scene-in {
+    animation: game-fade-in 400ms var(--token-ease-out) both;
+  }
+  .game-mood,
+  .game-amb-mood {
+    animation: game-fade-in 600ms var(--token-ease-out) both;
+  }
+  .game-caret {
+    animation: game-fade-in 700ms ease-in-out infinite alternate;
+  }
+}
+@keyframes game-float {
+  from {
+    transform: translateY(-3%);
+  }
+  to {
+    transform: translateY(3%);
+  }
+}
+@keyframes game-drift {
+  from {
+    transform: translateX(-4%);
+  }
+  to {
+    transform: translateX(4%);
+  }
+}
+@keyframes game-pulse {
+  from {
+    transform: scale(0.96);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+@keyframes game-rise {
+  from {
+    transform: translateY(8%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(-8%);
+    opacity: 1;
+  }
+}
+@keyframes game-sway {
+  from {
+    transform: rotate(-3deg);
+  }
+  to {
+    transform: rotate(3deg);
+  }
+}
+@keyframes game-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-orb,
+  .game-orb-gone,
+  .game-rotate-icon,
+  .game-timer-bar[data-running] {
+    animation: none;
+  }
+  .game-orb-gone,
+  .game-round {
+    transition: none;
+  }
+}

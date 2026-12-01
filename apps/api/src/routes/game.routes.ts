@@ -1,4 +1,10 @@
-import { gameChoiceRequestSchema, objectIdSchema } from '@libro/shared';
+import {
+  adminGameStoriesQuerySchema,
+  gameChoiceRequestSchema,
+  gameReadyRequestSchema,
+  gameStartRequestSchema,
+  objectIdSchema,
+} from '@libro/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { createGameController } from '../controllers/game.controller.js';
@@ -17,12 +23,33 @@ const sessionParams = z.object({ sessionId: objectIdSchema });
 export function createGameRouter(controller: GameController, guards: Guards): Router {
   const router = Router();
   router.use(guards.requireAuth);
-  router.post('/:bookId/sessions', validate({ params: bookParams }), controller.start);
+  // El perfil (género, color y «sin límite de tiempo») es opcional: sin cuerpo se usan los valores por defecto.
+  router.post(
+    '/:bookId/sessions',
+    validate({
+      params: bookParams,
+      body: z.preprocess((value) => value ?? {}, gameStartRequestSchema),
+    }),
+    controller.start,
+  );
+  router.get('/:bookId/sessions/current', validate({ params: bookParams }), controller.current);
   router.get('/sessions/:sessionId', validate({ params: sessionParams }), controller.get);
   router.post(
     '/sessions/:sessionId/choices',
     validate({ params: sessionParams, body: gameChoiceRequestSchema }),
     controller.choose,
+  );
+  // La persona ya leyó la escena: arranca el reloj de su decisión.
+  router.post(
+    '/sessions/:sessionId/ready',
+    validate({ params: sessionParams, body: gameReadyRequestSchema }),
+    controller.ready,
+  );
+  // El cliente avisa que se acabó el tiempo; el servidor lo comprueba con su reloj y resuelve.
+  router.post(
+    '/sessions/:sessionId/timeout',
+    validate({ params: sessionParams }),
+    controller.timeout,
   );
   return router;
 }
@@ -31,6 +58,6 @@ export function createGameRouter(controller: GameController, guards: Guards): Ro
 export function createAdminGameRouter(controller: GameController, guards: Guards): Router {
   const router = Router();
   router.use(guards.requireAuth, guards.requireRole('ADMIN'));
-  router.get('/', controller.listStories);
+  router.get('/', validate({ query: adminGameStoriesQuerySchema }), controller.listStories);
   return router;
 }

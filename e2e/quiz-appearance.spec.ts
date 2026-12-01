@@ -39,7 +39,7 @@ const appearanceWith = (name: string, extra: object = {}) => ({
   background: { kind: 'image' as const, image: image(name) },
   overlay: { mode: 'manual' as const, strength: 0.85 },
   accent: 'accent' as const,
-  introHtml: '<p>Una niebla espesa cubre el laboratorio.</p>',
+  introHtml: '<p>Una niebla espesa cubre el observatorio.</p>',
   ...extra,
 });
 
@@ -154,7 +154,7 @@ test.describe('apariencia del quiz: editor y lector', () => {
     await fakeCloudinary(reader);
     const readerPage = await reader.newPage();
     await readerPage.goto(`/panel/quiz/${quizId}`);
-    await expect(readerPage.getByText('Una niebla espesa cubre el laboratorio.')).toBeVisible();
+    await expect(readerPage.getByText('Una niebla espesa cubre el observatorio.')).toBeVisible();
     const backdrop = readerPage.locator('.quiz-bg');
     await expect(backdrop).toHaveCount(1);
     await expect(readerPage.getByRole('img', { name: ALT })).toHaveCount(1);

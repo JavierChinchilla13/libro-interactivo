@@ -16,6 +16,18 @@ const gameStorySchema = new Schema(
     /** `Scene[]` de `@libro/game-core` (se valida al cargar con `assertValidStory`). */
     scenes: { type: Schema.Types.Mixed, required: true },
     endings: { type: Schema.Types.Mixed, required: true },
+    /** Historia con estado (Juego v2): 1 = Nivel A, 2 = con estado. */
+    schemaVersion: { type: Number, default: 1, min: 1 },
+    items: { type: Schema.Types.Mixed },
+    detection: { type: Schema.Types.Mixed },
+    lockedHintTemplate: { type: String },
+    /** Textos previos y del informe (Zod en `seed/storyFile.ts`; el motor los valida al cargar). */
+    welcome: { type: String },
+    modeQuestion: { type: Schema.Types.Mixed },
+    profiles: { type: Schema.Types.Mixed },
+    ambience: { type: Schema.Types.Mixed },
+    sounds: { type: Schema.Types.Mixed },
+    woundedLabel: { type: String },
     sourceHash: { type: String, required: true },
   },
   { timestamps: true },

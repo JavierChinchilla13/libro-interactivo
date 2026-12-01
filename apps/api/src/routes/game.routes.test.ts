@@ -15,6 +15,7 @@ import { seedGameStory } from '../seed/gameStory.js';
 import { createTestHarness } from '../test-utils/app.js';
 import { createUser, loginAgent } from '../test-utils/auth.js';
 import { useTestDb } from '../test-utils/db.js';
+import { chooseInGame as choose } from '../test-utils/game.js';
 import { createBook, createQuiz, simpleContent } from '../test-utils/quizFixtures.js';
 
 useTestDb();
@@ -33,19 +34,17 @@ const start = async (agent: TestAgent, bookId: string): Promise<GameSessionRespo
   return gameSessionResponseSchema.parse(res.body);
 };
 
-const choose = (agent: TestAgent, sessionId: string, choiceId: string) =>
-  agent.post(`/api/game/sessions/${sessionId}/choices`).send({ choiceId });
-
 const play = async (agent: TestAgent, bookId: string, choices: string[]) => {
   let session = await start(agent, bookId);
   for (const choiceId of choices) {
-    const res = await choose(agent, session.sessionId, choiceId).expect(200);
+    const res = await choose(agent, session.sessionId, choiceId);
+    expect(res.status).toBe(200);
     session = gameSessionResponseSchema.parse(res.body);
   }
   return session;
 };
 
-const WIN = ['derecha', 'escaleras', 'ruta-a', 'esconderse', 'seguir'];
+const WIN = ['playa', 'sendero', 'calma', 'subir'];
 
 describe('juego: acceso', () => {
   it('exige sesión', async () => {
@@ -107,20 +106,27 @@ describe('juego: partida', () => {
     const { agent, book } = await world();
     const session = await start(agent, book.id);
     expect(session.status).toBe('in_progress');
-    expect(session.scene.id).toBe('s01-pasillos');
-    expect(session.scene.choices.map((c) => c.id)).toEqual(['derecha', 'izquierda']);
+    expect(session.scene.id).toBe('muelle');
+    // El servidor mezcla las opciones de cada partida.
+    expect(session.scene.choices.map((c) => c.id).sort()).toEqual(['nadar', 'playa']);
     const raw = JSON.stringify(session);
     expect(raw).not.toContain('nextSceneId');
-    expect(raw).not.toContain('fin-derrumbe');
-    expect(raw).not.toContain('s02-plantas');
+    expect(raw).not.toContain('fin-marea');
+    expect(raw).not.toContain('dunas');
   });
 
-  it('recorre una ruta buena hasta la evacuación y registra el avance', async () => {
+  it('recorre una ruta buena hasta el final bueno y registra el avance', async () => {
     const { agent, book, user } = await world();
     const done = await play(agent, book.id, WIN);
     expect(done.status).toBe('completed');
-    expect(done.scene.ending).toMatchObject({ key: 'evacuacion', kind: 'completed' });
+    expect(done.scene.ending).toMatchObject({ key: 'faro', kind: 'completed' });
     expect(done.scene.choices).toEqual([]);
+    // Una historia sin objetos ni perfiles deja fuera esas filas y usa el título del final como resultado.
+    expect(done.report?.result).toBe(done.scene.ending?.title);
+    expect(done.report).not.toHaveProperty('cards');
+    expect(done.report).not.toHaveProperty('mapFound');
+    expect(done.report).not.toHaveProperty('profile');
+    expect(done.report?.endingsDiscovered).toEqual({ found: 1, total: 6 });
 
     const progress = await UserProgress.findOne({ userId: user._id, bookId: book._id }).lean();
     expect(progress?.completed.map((c) => c.kind)).toContain('game');
@@ -133,35 +139,46 @@ describe('juego: partida', () => {
 
   it('una mala decisión termina en un final fallido y permite empezar de nuevo', async () => {
     const { agent, book } = await world();
-    const failed = await play(agent, book.id, ['izquierda']);
+    const failed = await play(agent, book.id, ['nadar']);
     expect(failed.status).toBe('failed');
-    expect(failed.scene.ending).toMatchObject({ key: 'derrumbe', kind: 'failed' });
+    expect(failed.scene.ending).toMatchObject({ key: 'marea', kind: 'failed' });
     // La partida terminada no acepta más decisiones.
-    const after = await choose(agent, failed.sessionId, 'derecha');
+    const after = await choose(agent, failed.sessionId, 'playa');
     expect(after.status).toBe(409);
     // Nueva partida desde el inicio, con otro número de intento.
     const again = await start(agent, book.id);
     expect(again.sessionId).not.toBe(failed.sessionId);
     expect(again.attemptNumber).toBe(2);
-    expect(again.scene.id).toBe('s01-pasillos');
+    expect(again.scene.id).toBe('muelle');
   });
 
   it('rechaza una decisión que no pertenece a la escena actual y no avanza', async () => {
     const { agent, book } = await world();
     const session = await start(agent, book.id);
-    const res = await choose(agent, session.sessionId, 'esconderse');
+    const res = await choose(agent, session.sessionId, 'subir');
     expect(res.status).toBe(400);
     const same = await agent.get(`/api/game/sessions/${session.sessionId}`).expect(200);
-    expect(gameSessionResponseSchema.parse(same.body).scene.id).toBe('s01-pasillos');
+    expect(gameSessionResponseSchema.parse(same.body).scene.id).toBe('muelle');
+  });
+
+  it('exige la escena desde la que se decide y sin ella no avanza', async () => {
+    const { agent, book } = await world();
+    const session = await start(agent, book.id);
+    for (const body of [{ choiceId: 'playa' }, { choiceId: 'playa', sceneId: '' }]) {
+      const res = await agent.post(`/api/game/sessions/${session.sessionId}/choices`).send(body);
+      expect(res.status).toBe(400);
+      expect(apiErrorSchema.parse(res.body).error.code).toBe('VALIDATION');
+    }
+    expect((await GameSession.findById(session.sessionId).lean())?.path).toHaveLength(0);
   });
 
   it('reanuda la partida en curso en lugar de crear otra', async () => {
     const { agent, book } = await world();
     const first = await start(agent, book.id);
-    await choose(agent, first.sessionId, 'derecha').expect(200);
+    expect((await choose(agent, first.sessionId, 'playa')).status).toBe(200);
     const resumed = await start(agent, book.id);
     expect(resumed.sessionId).toBe(first.sessionId);
-    expect(resumed.scene.id).toBe('s02-plantas');
+    expect(resumed.scene.id).toBe('dunas');
     expect(await GameSession.countDocuments({})).toBe(1);
   });
 
@@ -169,13 +186,13 @@ describe('juego: partida', () => {
     const { agent, book } = await world();
     const session = await start(agent, book.id);
     const [a, b] = await Promise.all([
-      choose(agent, session.sessionId, 'derecha'),
-      choose(agent, session.sessionId, 'derecha'),
+      choose(agent, session.sessionId, 'playa', 'muelle'),
+      choose(agent, session.sessionId, 'playa', 'muelle'),
     ]);
     expect([a.status, b.status].every((status) => status === 200 || status === 400)).toBe(true);
     const stored = await GameSession.findById(session.sessionId).lean();
     expect(stored?.path).toHaveLength(1);
-    expect(stored?.currentSceneId).toBe('s02-plantas');
+    expect(stored?.currentSceneId).toBe('dunas');
   });
 
   it('la partida de otra persona responde 404 (sin pistas)', async () => {
@@ -184,7 +201,7 @@ describe('juego: partida', () => {
     await createUser({ email: 'otra@ejemplo.com' });
     const other = await loginAgent(app, 'otra@ejemplo.com');
     expect((await other.get(`/api/game/sessions/${session.sessionId}`)).status).toBe(404);
-    expect((await choose(other, session.sessionId, 'derecha')).status).toBe(404);
+    expect((await choose(other, session.sessionId, 'playa')).status).toBe(404);
   });
 
   it('las partidas de prueba del personal no cuentan en el avance', async () => {
@@ -204,7 +221,19 @@ describe('juego: partida', () => {
     const list = adminGameStoryResponseSchema.parse(res.body).stories;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ status: 'published', version: 1 });
-    expect(list[0]?.sceneCount).toBeGreaterThan(10);
+    expect(list[0]?.sceneCount).toBe(10);
+    const all = await staff.get('/api/admin/game-stories').expect(200);
+    expect(adminGameStoryResponseSchema.parse(all.body).stories).toHaveLength(1);
+  });
+
+  it('la lista del panel rechaza un `bookId` que no es un identificador', async () => {
+    const { app, book } = await world();
+    const staff = await loginAgent(app, 'admin@ejemplo.com');
+    for (const query of ['bookId=no-es-un-id', 'bookId=', `bookId=${book.id}&bookId=${book.id}`]) {
+      const res = await staff.get(`/api/admin/game-stories?${query}`);
+      expect(res.status, query).toBe(400);
+      expect(apiErrorSchema.parse(res.body).error.code).toBe('VALIDATION');
+    }
   });
 });
 

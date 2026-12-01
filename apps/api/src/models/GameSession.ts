@@ -7,6 +7,19 @@ const pathStepSchema = new Schema(
     sceneId: { type: String, required: true },
     choiceId: { type: String, required: true },
     at: { type: Date, required: true },
+    /** Se acabó el tiempo y el servidor eligió al azar. */
+    timedOut: { type: Boolean },
+    /** «Continuar» automático: no cuenta como decisión tomada. */
+    auto: { type: Boolean },
+  },
+  { _id: false },
+);
+
+/** Orden en que se mostraron las decisiones de una escena en esta partida (lo decide el servidor). */
+const choiceOrderSchema = new Schema(
+  {
+    sceneId: { type: String, required: true },
+    ids: { type: [String], required: true },
   },
   { _id: false },
 );
@@ -29,6 +42,27 @@ const gameSessionSchema = new Schema(
       default: 'in_progress',
     },
     currentSceneId: { type: String, required: true },
+    /**
+     * Estado de la partida (Juego v2). Solo lo escribe el servidor y nunca sale tal cual: el jugador ve la escena pública.
+     * Las partidas anteriores no lo tienen y se leen con valores por defecto.
+     */
+    gender: { type: String, enum: ['viajero', 'viajera', 'neutro'], default: 'neutro' },
+    orbColor: { type: String, default: '' },
+    /** «Sin límite de tiempo» (accesibilidad): sin vencimiento y anotado en el informe. */
+    noTimeLimit: { type: Boolean, default: false },
+    detections: { type: Number, default: 0, min: 0 },
+    items: { type: [String], default: [] },
+    jailUsed: { type: Boolean, default: false },
+    /** El personaje quedó herido. */
+    wounded: { type: Boolean, default: false },
+    /** Orden mezclado de las decisiones, por escena: se fija la primera vez y no cambia al recargar. */
+    choiceOrders: { type: [choiceOrderSchema], default: [] },
+    met: { type: [String], default: [] },
+    /** Desde cuándo se sirve la escena actual y cuándo vence su decisión (hora del servidor; sin límite = ausente). */
+    servedAt: { type: Date },
+    deadlineAt: { type: Date },
+    /** Contador de transiciones: cada cambio lo exige y lo incrementa (un doble envío no avanza dos veces). */
+    rev: { type: Number, default: 0, min: 0 },
     path: { type: [pathStepSchema], default: [] },
     endingKey: { type: String },
     isTest: { type: Boolean, required: true, default: false },
