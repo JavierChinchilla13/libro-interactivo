@@ -60,6 +60,7 @@ import {
   type UPLOAD_PURPOSES,
   type WikiEntryInputPayload,
   type WikiKind,
+  adminGameStoryResponseSchema,
 } from '@libro/shared';
 import { z } from 'zod';
 import { apiDownload, apiRequest } from '../../shared/api/client';
@@ -185,6 +186,12 @@ export const uploadsApi = {
     }),
 };
 
+/** Historias del juego por libro (solo lectura; el panel solo las usa para crear el QR del juego). */
+export const gameStoriesApi = {
+  list: (bookId: string) =>
+    apiRequest(`/admin/game-stories${query({ bookId })}`, adminGameStoryResponseSchema),
+};
+
 export const accessApi = {
   list: (bookId?: string) =>
     apiRequest(`/admin/access-tokens${query({ bookId })}`, accessTokenListResponseSchema),
@@ -293,6 +300,7 @@ export const keys = {
   versions: (id: string) => ['admin', 'quizzes', id, 'versions'] as const,
   appearance: (id: string) => ['admin', 'quizzes', id, 'appearance'] as const,
   access: (bookId: string) => ['admin', 'access', bookId] as const,
+  gameStories: (bookId: string) => ['admin', 'game-stories', bookId] as const,
   extras: (bookId: string) => ['admin', 'extras', bookId] as const,
   extra: (id: string) => ['admin', 'extras', 'one', id] as const,
   fanArts: ['admin', 'fan-arts'] as const,
