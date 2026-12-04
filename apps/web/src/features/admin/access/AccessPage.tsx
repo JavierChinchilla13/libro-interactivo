@@ -5,7 +5,7 @@ import { Button, SelectField } from '../../../shared/ui/controls';
 import { AdminIcon } from '../../../shared/ui/adminIcons';
 import { Alert, Card, EmptyState, PageHeader } from '../../../shared/ui/layout';
 import { useCardsLabel } from '../../cards/useCardsLabel';
-import { accessApi, booksApi, cardsApi, keys, quizzesApi } from '../api';
+import { accessApi, booksApi, cardsApi, gameStoriesApi, keys, quizzesApi } from '../api';
 import { useConfirm } from '../components/ConfirmDialog';
 import { FormSection } from '../components/FormSection';
 import { HelpTip } from '../components/HelpTip';
@@ -15,7 +15,7 @@ import { useToast } from '../components/Toast';
 import { errorMessage } from '../errors';
 
 /**
- * Códigos QR (solo administradores): un QR por quiz, igual en todos los ejemplares. Se descargan
+ * Códigos QR (solo administradores): un QR por quiz, uno para el juego y uno por carta, igual en todos los ejemplares. Se descargan
  * en PDF (imprenta) o SVG y se pueden regenerar idénticos cuando se quiera; revocar o rotar deja sin efecto el impreso.
  */
 export function AccessPage() {
@@ -45,6 +45,12 @@ export function AccessPage() {
     enabled: bookId !== '',
   });
 
+  const stories = useQuery({
+    queryKey: keys.gameStories(bookId),
+    queryFn: () => gameStoriesApi.list(bookId),
+    enabled: bookId !== '',
+  });
+
   const refresh = async () => {
     // También el inicio («Genera el código QR» se marca solo).
     await client.invalidateQueries({ queryKey: ['admin', 'access'] });
@@ -61,6 +67,13 @@ export function AccessPage() {
     mutationFn: () => accessApi.create({ kind: 'card', refId: cardId }),
     onSuccess: async () => {
       setCardId('');
+      await refresh();
+      toast.success('Código creado');
+    },
+  });
+  const createGame = useMutation({
+    mutationFn: (storyId: string) => accessApi.create({ kind: 'game', refId: storyId }),
+    onSuccess: async () => {
       await refresh();
       toast.success('Código creado');
     },
@@ -91,13 +104,26 @@ export function AccessPage() {
   const freeCards = (cards.data?.cards ?? []).filter(
     (card) => card.status === 'published' && !covered.has(card.id),
   );
-  const error = create.error ?? createCard.error ?? revoke.error ?? rotate.error;
+  // El código del juego apunta a la historia publicada del libro (solo hay una a la vez).
+  const story = stories.data?.stories.find((item) => item.status === 'published');
+  const gameBlocked = stories.isPending
+    ? 'Buscando la historia del juego…'
+    : stories.isError
+      ? 'No pudimos consultar la historia del juego. Recarga la página para intentarlo de nuevo.'
+      : !story
+        ? 'Este libro todavía no tiene una historia del juego publicada.'
+        : // El código del juego es del libro: sirve para todas las versiones de la historia.
+          (tokens.data?.tokens ?? []).some((t) => t.status === 'active' && t.target.kind === 'game')
+          ? 'El juego de este libro ya tiene un código activo.'
+          : null;
+  const error =
+    create.error ?? createCard.error ?? createGame.error ?? revoke.error ?? rotate.error;
 
   return (
     <>
       <PageHeader
         title="Códigos QR"
-        subtitle={`Un código por quiz y uno por cada elemento de «${cardsLabel}», igual en todos los ejemplares. Quien lo escanea lo desbloquea en su cuenta.`}
+        subtitle={`Un código por quiz, uno para el juego y uno por cada elemento de «${cardsLabel}», igual en todos los ejemplares. Quien lo escanea lo desbloquea en su cuenta.`}
       />
       <div className="mb-4">
         <HelpTip>
@@ -195,6 +221,30 @@ export function AccessPage() {
                   : `Elige qué elemento de «${cardsLabel}» abrirá este código.`}
               </p>
             ) : null}
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="min-w-64 flex-1">
+                <p className="text-sm font-medium">Juego</p>
+                <p className="mt-1 text-sm text-muted">
+                  {story ? story.title : 'Sin historia publicada'}
+                </p>
+              </div>
+              <Button
+                disabled={gameBlocked !== null}
+                loading={createGame.isPending}
+                aria-label="Crear código del juego"
+                aria-describedby={gameBlocked ? 'crear-codigo-juego-motivo' : undefined}
+                onClick={() => {
+                  if (story) createGame.mutate(story.id);
+                }}
+              >
+                Crear código
+              </Button>
+            </div>
+            {gameBlocked ? (
+              <p id="crear-codigo-juego-motivo" className="text-sm text-muted">
+                {gameBlocked}
+              </p>
+            ) : null}
           </FormSection>
 
           {error ? <Alert>{errorMessage(error)}</Alert> : null}
@@ -223,11 +273,11 @@ export function AccessPage() {
                       ) : null}
                       <div className="min-w-0">
                         <p className="font-medium">
-                          {token.target.kind === 'card' ? (
+                          {token.target.kind === 'quiz' ? null : (
                             <span className="mr-2 text-xs font-semibold uppercase tracking-wide text-muted">
-                              {cardsLabel}
+                              {token.target.kind === 'card' ? cardsLabel : 'Juego'}
                             </span>
-                          ) : null}
+                          )}
                           {token.label}
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">

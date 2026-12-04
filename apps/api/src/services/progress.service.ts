@@ -133,9 +133,8 @@ export function createProgressService(deps: ProgressDeps) {
       throw new AppError('NOT_UNLOCKED', NOT_UNLOCKED_MESSAGE);
     }
     if (deps.requireQrUnlock) {
-      const unlocked = (progress?.unlocked ?? []).some(
-        (u) => u.kind === 'game' && u.refId.toString() === story._id.toString(),
-      );
+      // El desbloqueo del juego es del libro (este documento ya es de ese libro): vale para cualquier versión.
+      const unlocked = (progress?.unlocked ?? []).some((u) => u.kind === 'game');
       if (!unlocked) throw new AppError('NOT_UNLOCKED', NOT_UNLOCKED_MESSAGE);
     }
     return story;
@@ -270,14 +269,12 @@ export function createProgressService(deps: ProgressDeps) {
       const id = story._id.toString();
       const done = test
         ? Boolean(await GameSession.exists({ userId, bookId, status: 'completed', isTest: true }))
-        : (progress?.completed ?? []).some((c) => c.kind === 'game' && c.refId.toString() === id);
+        : // Completado y desbloqueo valen para cualquier versión de la historia del libro.
+          (progress?.completed ?? []).some((c) => c.kind === 'game');
       const reachable =
         test ||
         (previousDone &&
-          (!deps.requireQrUnlock ||
-            (progress?.unlocked ?? []).some(
-              (u) => u.kind === 'game' && u.refId.toString() === id,
-            )));
+          (!deps.requireQrUnlock || (progress?.unlocked ?? []).some((u) => u.kind === 'game')));
       const open = await GameSession.exists({
         userId,
         bookId,
@@ -472,9 +469,11 @@ export function createProgressService(deps: ProgressDeps) {
     at: Date;
   }): Promise<boolean> {
     const entry = { kind: input.kind, refId: new Types.ObjectId(input.refId) };
+    // El juego se desbloquea una vez por libro, sea cual sea la versión de la historia que se guarde en `refId`.
+    const already = input.kind === 'game' ? { kind: 'game' } : entry;
     try {
       const result = await UserProgress.updateOne(
-        { userId: input.userId, bookId: input.bookId, unlocked: { $not: { $elemMatch: entry } } },
+        { userId: input.userId, bookId: input.bookId, unlocked: { $not: { $elemMatch: already } } },
         {
           $push: {
             unlocked: {
