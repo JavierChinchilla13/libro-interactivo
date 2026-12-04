@@ -112,7 +112,8 @@ export function AccessPage() {
       ? 'No pudimos consultar la historia del juego. Recarga la página para intentarlo de nuevo.'
       : !story
         ? 'Este libro todavía no tiene una historia del juego publicada.'
-        : covered.has(story.id)
+        : // El código del juego es del libro: sirve para todas las versiones de la historia.
+          (tokens.data?.tokens ?? []).some((t) => t.status === 'active' && t.target.kind === 'game')
           ? 'El juego de este libro ya tiene un código activo.'
           : null;
   const error =

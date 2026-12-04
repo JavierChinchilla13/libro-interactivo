@@ -127,6 +127,19 @@ export function createAccessService(deps: AccessDeps) {
     if (request.kind === 'game') {
       const story = await GameStory.findById(request.refId).select('bookId title').lean();
       if (!story) throw new AppError('NOT_FOUND', 'No encontramos ese juego');
+      // El código del juego es del libro (abre la versión publicada de cada momento): uno activo por libro, aunque se
+      // pida con el id de otra versión de la historia.
+      const taken = await AccessToken.exists({
+        bookId: story.bookId,
+        'target.kind': 'game',
+        status: 'active',
+      });
+      if (taken) {
+        throw new AppError(
+          'CONFLICT',
+          'Ya hay un código activo para esta experiencia. Revócalo o rótalo.',
+        );
+      }
       const book = await Book.findById(story.bookId).select('title').lean();
       const id = await insert(
         { kind: 'game', refId: request.refId },
@@ -240,10 +253,9 @@ export function createAccessService(deps: AccessDeps) {
       if (!card) return null;
       experience = { bookId: card.bookId, refId: card._id, title: card.title };
     } else if (targetOf(doc).kind === 'game') {
-      const story = await GameStory.findOne({
-        _id: targetOf(doc).refId,
-        status: 'published',
-      })
+      // El QR del juego es del libro: abre la historia publicada ahora, aunque se haya creado con una versión anterior
+      // (cargar una versión nueva archiva la vieja y no debe dejar inservible lo impreso).
+      const story = await GameStory.findOne({ bookId: doc.bookId, status: 'published' })
         .select('bookId title')
         .lean();
       if (!story) return null;

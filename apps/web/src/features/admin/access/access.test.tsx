@@ -101,6 +101,18 @@ describe('«Códigos QR»: el código del juego', () => {
     expect(called('POST /api/admin/access-tokens')).toHaveLength(0);
   });
 
+  it('un código activo creado con una versión anterior de la historia sigue contando', async () => {
+    setup({
+      stories: [story(OLD_STORY_ID, 'archived'), story(STORY_ID, 'published', 2)],
+      tokens: [gameToken(OLD_STORY_ID)],
+    });
+    renderAt('/admin/qr');
+    expect(
+      await screen.findByText('El juego de este libro ya tiene un código activo.'),
+    ).toBeInTheDocument();
+    expect(await button()).toBeDisabled();
+  });
+
   it('un código revocado no cuenta: se puede crear uno nuevo', async () => {
     setup({ stories: [story(STORY_ID, 'published')], tokens: [gameToken(STORY_ID, 'revoked')] });
     renderAt('/admin/qr');

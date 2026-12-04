@@ -279,4 +279,112 @@ describe('QR del juego', () => {
     await agent.post('/api/access/redeem').send({ token }).expect(200);
     expect((await agent.post(`/api/game/${book.id}/sessions`)).status).toBe(200);
   });
+
+  /** Crea el código del juego con la historia actual y devuelve su id y el token impreso. */
+  const printGameCode = async (staff: TestAgent, storyId: string) => {
+    const created = await staff
+      .post('/api/admin/access-tokens')
+      .send({ kind: 'game', refId: storyId })
+      .expect(201);
+    const { buildAccessToken } = await import('../lib/accessToken.js');
+    const { parseEnv } = await import('../config/env.js');
+    const token = buildAccessToken(
+      created.body.id,
+      parseEnv({ NODE_ENV: 'test' }).ACCESS_TOKEN_SECRET,
+    );
+    return { id: created.body.id as string, token };
+  };
+  const loadVersion2 = (bookId: string) =>
+    seedGameStory({
+      bookId,
+      story: { ...libro1Story, title: '[PLACEHOLDER] Juego, versión 2' },
+    });
+
+  it('al cargar una versión nueva de la historia, el QR impreso sigue abriendo el juego del libro', async () => {
+    const { app, book, story } = await world({ REQUIRE_QR_UNLOCK: 'true' });
+    const staff = await loginAgent(app, 'admin@ejemplo.com');
+    const { token } = await printGameCode(staff, story.id);
+
+    const v2 = await loadVersion2(book.id);
+    expect(v2).toMatchObject({ created: true, version: 2 });
+
+    // El mismo código resuelve a la historia publicada (la versión 2), sin reimprimir.
+    const resolved = await request(app).get(`/api/access/resolve/${token}`).expect(200);
+    expect(resolved.body).toMatchObject({
+      valid: true,
+      kind: 'game',
+      title: '[PLACEHOLDER] Juego, versión 2',
+    });
+    // Una lectora que lo canjea por primera vez después del cambio entra al juego nuevo.
+    await createUser({ email: 'nueva@ejemplo.com' });
+    const newcomer = await loginAgent(app, 'nueva@ejemplo.com');
+    const redeemed = await newcomer.post('/api/access/redeem').send({ token }).expect(200);
+    expect(redeemed.body).toMatchObject({ kind: 'game', refId: v2.id, alreadyUnlocked: false });
+    const session = await start(newcomer, book.id);
+    expect(session.title).toBe('[PLACEHOLDER] Juego, versión 2');
+    // Y el panel lo da por abierto.
+    const progress = progressResponseSchema.parse(
+      (await newcomer.get('/api/me/progress').query({ bookId: book.id }).expect(200)).body,
+    );
+    expect(progress.experiences.at(-1)).toMatchObject({ kind: 'game', status: 'available' });
+  });
+
+  it('quien desbloqueó la versión 1 conserva el acceso con la versión 2, sin volver a escanear', async () => {
+    const { app, agent, book, story } = await world({ REQUIRE_QR_UNLOCK: 'true' });
+    const staff = await loginAgent(app, 'admin@ejemplo.com');
+    const { id, token } = await printGameCode(staff, story.id);
+    await agent.post('/api/access/redeem').send({ token }).expect(200);
+
+    await loadVersion2(book.id);
+
+    expect((await agent.post(`/api/game/${book.id}/sessions`)).status).toBe(200);
+    const progress = progressResponseSchema.parse(
+      (await agent.get('/api/me/progress').query({ bookId: book.id }).expect(200)).body,
+    );
+    expect(progress.experiences.at(-1)).toMatchObject({ kind: 'game', status: 'available' });
+    // Volver a escanear no cuenta como un desbloqueo nuevo.
+    const again = await agent.post('/api/access/redeem').send({ token }).expect(200);
+    expect(again.body.alreadyUnlocked).toBe(true);
+    const listed = await staff.get(`/api/admin/access-tokens?bookId=${book.id}`).expect(200);
+    expect(listed.body.tokens.find((t: { id: string }) => t.id === id).redeemCount).toBe(1);
+  });
+
+  it('quien ya completó la versión 1 sigue con el juego completado tras la versión 2', async () => {
+    const { app, agent, book, story } = await world({ REQUIRE_QR_UNLOCK: 'true' });
+    const staff = await loginAgent(app, 'admin@ejemplo.com');
+    const { token } = await printGameCode(staff, story.id);
+    await agent.post('/api/access/redeem').send({ token }).expect(200);
+    await play(agent, book.id, WIN);
+
+    await loadVersion2(book.id);
+
+    const progress = progressResponseSchema.parse(
+      (await agent.get('/api/me/progress').query({ bookId: book.id }).expect(200)).body,
+    );
+    expect(progress.experiences.at(-1)).toMatchObject({ kind: 'game', status: 'completed' });
+    expect(progress.bookCompleted).toBe(true);
+  });
+
+  it('un QR revocado sigue sin abrir, también con la versión nueva', async () => {
+    const { app, agent, book, story } = await world({ REQUIRE_QR_UNLOCK: 'true' });
+    const staff = await loginAgent(app, 'admin@ejemplo.com');
+    const { id, token } = await printGameCode(staff, story.id);
+    await staff.post(`/api/admin/access-tokens/${id}/revoke`).send({}).expect(200);
+
+    await loadVersion2(book.id);
+
+    // Igual que cualquier código que no sirve.
+    expect((await request(app).get(`/api/access/resolve/${token}`)).status).toBe(400);
+    expect((await agent.post('/api/access/redeem').send({ token })).status).toBe(400);
+    expect((await agent.post(`/api/game/${book.id}/sessions`)).status).toBe(403);
+  });
+
+  it('un libro tiene un solo código del juego activo, aunque se pida con otra versión', async () => {
+    const { app, book, story } = await world({ REQUIRE_QR_UNLOCK: 'true' });
+    const staff = await loginAgent(app, 'admin@ejemplo.com');
+    await printGameCode(staff, story.id);
+    const v2 = await loadVersion2(book.id);
+    const dup = await staff.post('/api/admin/access-tokens').send({ kind: 'game', refId: v2.id });
+    expect(dup.status).toBe(409);
+  });
 });
