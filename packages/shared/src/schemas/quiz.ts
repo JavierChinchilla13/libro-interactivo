@@ -70,6 +70,11 @@ export const questionDefSchema = z.object({
   text: z.string().min(1).max(1000),
   image: imageRefSchema.optional(),
   answers: z.array(answerDefSchema).min(2).max(12),
+  /**
+   * «Dejar al final»: al barajar las preguntas de la etapa, esta se queda al final (las fijas conservan el orden de la
+   * autora entre sí). Solo cuenta si la etapa mezcla sus preguntas.
+   */
+  pinLast: z.boolean().optional(),
 });
 
 export const stageDefSchema = z.object({

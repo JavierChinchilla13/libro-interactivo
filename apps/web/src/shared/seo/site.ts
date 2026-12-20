@@ -3,7 +3,7 @@ export const SITE_NAME = 'Universo Memorias';
 
 /** Lo que se dice del sitio cuando una página no trae descripción propia. */
 export const DEFAULT_DESCRIPTION =
-  'Universo Memorias: la saga que se lee, se descubre y se juega. Entra con el código QR de tu libro, resuelve los quizzes y explora el universo.';
+  'Universo Memorias: una historia que lees, descifras y experimentas. Entra con el código QR de tu libro, resuelve los quizzes y explora el universo.';
 
 /** Las descripciones largas se cortan aquí (lo que suelen mostrar los buscadores). */
 export const MAX_DESCRIPTION = 160;

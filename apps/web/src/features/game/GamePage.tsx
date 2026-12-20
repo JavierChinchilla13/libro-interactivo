@@ -9,6 +9,7 @@ import { readerKeys } from '../reader/api';
 import { gameApi } from './api';
 import { GameAudioProvider, useGameAudio } from './GameAudio';
 import { GameEnding } from './GameEnding';
+import { GameMenuContext } from './GameMenu';
 import { ScreenNoticeCard, useScreenNotice } from './GameNotices';
 import { GamePlay } from './GamePlay';
 import { GameSetup } from './GameSetup';
@@ -33,6 +34,9 @@ function Game() {
   const { notice, dismiss } = useScreenNotice();
   const [session, setSession] = useState<GameSessionResponse | null>(null);
   const [step, setStep] = useState(0);
+  // El servidor acaba de guardar un punto de control en esta escena. Se decide al llegar la respuesta de la acción, no se
+  // pierde cuando «ya leí» devuelve la misma escena sin el dato, y cada respuesta nueva lo reemplaza.
+  const [reached, setReached] = useState(false);
   // Hora de ESTE navegador en la que llegó la última respuesta: sirve para corregir el desfase con la hora del servidor.
   const [receivedAt, setReceivedAt] = useState(0);
   // Cuántas respuestas se han mostrado: un aviso de tiempo pedido para una anterior ya no vale.
@@ -44,6 +48,7 @@ function Game() {
       setReceivedAt(Date.now());
       audio.setSources(data.sounds);
       setSession(data);
+      setReached(data.checkpointReached === true);
       setStep((n) => n + 1);
       if (data.status === 'completed') {
         void client.invalidateQueries({ queryKey: readerKeys.progress(bookId) });
@@ -52,6 +57,19 @@ function Game() {
     [audio, bookId, client],
   );
 
+  const load = useMutation({
+    mutationFn: () => gameApi.current(bookId),
+    onSuccess: (data) => {
+      if (data.session) accept(data.session);
+    },
+  });
+  const begin = load.mutate;
+  /** Vuelve a preguntar qué hay: la partida en curso o, si ya no hay, la bienvenida. */
+  const reload = useCallback(() => {
+    setSession(null);
+    begin();
+  }, [begin]);
+
   /**
    * Esta pantalla quedó atrás (otra pestaña, otro aparato, un ciclo de la historia): se pide la partida como está y se
    * muestra, para no dejar a la persona pulsando algo que el servidor ya no acepta.
@@ -59,20 +77,16 @@ function Game() {
   const resync = useCallback(
     async (sessionId: string) => {
       try {
-        accept(await gameApi.get(sessionId));
+        const data = await gameApi.get(sessionId);
+        // Reiniciada desde otro sitio: no hay nada que mostrar de esta.
+        if (data.status === 'abandoned') reload();
+        else accept(data);
       } catch {
         // Queda el aviso de lo que falló; al recargar se vuelve a intentar.
       }
     },
-    [accept],
+    [accept, reload],
   );
-
-  const load = useMutation({
-    mutationFn: () => gameApi.current(bookId),
-    onSuccess: (data) => {
-      if (data.session) accept(data.session);
-    },
-  });
   const start = useMutation({
     mutationFn: (profile?: GameStartRequest) => gameApi.start(bookId, profile),
     onSuccess: accept,
@@ -130,11 +144,39 @@ function Game() {
       }
     },
     onSuccess: (data) => {
-      if (data) accept(data);
+      if (!data) return;
+      // Se cerró mientras vencía (se reinició desde otro sitio): se pregunta qué hay ahora.
+      if (data.status === 'abandoned') reload();
+      else accept(data);
     },
   });
 
-  const begin = load.mutate;
+  /** Desde el principio, con el mismo perfil. Si la partida sigue en curso, primero se cierra. */
+  const restart = useMutation({
+    mutationFn: async () => {
+      if (!session) throw new Error('Sin partida');
+      if (session.status === 'in_progress') await gameApi.abandon(session.sessionId);
+      return gameApi.start(bookId, {
+        gender: session.profile.gender,
+        orbColor: session.profile.orbColor,
+        noTimeLimit: session.profile.noTimeLimit,
+      });
+    },
+    onSuccess: accept,
+    // En curso, pudo cerrarse la anterior sin abrirse la nueva: se pregunta al servidor cómo quedó. Desde un final, la
+    // pantalla se queda con su aviso.
+    onError: () => {
+      if (session?.status === 'in_progress') reload();
+    },
+  });
+  const restore = useMutation({
+    mutationFn: () => {
+      if (!session) throw new Error('Sin partida');
+      return gameApi.restoreCheckpoint(session.sessionId);
+    },
+    onSuccess: accept,
+  });
+
   useEffect(() => {
     begin();
   }, [begin, bookId]);
@@ -162,9 +204,11 @@ function Game() {
     ready.mutate();
   }, [choose, ready]);
   const onExpire = useCallback(() => {
+    // Reiniciando, el reloj de la partida que se cierra ya no cuenta.
+    if (restart.isPending) return;
     if (choose.isError) choose.reset();
     timeout.mutate();
-  }, [choose, timeout]);
+  }, [choose, restart.isPending, timeout]);
 
   const failure = load.isError ? load.error : null;
   if (failure && !session) {
@@ -205,7 +249,13 @@ function Game() {
       <GameSetup
         intro={load.data.intro}
         pending={start.isPending}
-        error={start.isError ? errorMessage(start.error) : undefined}
+        error={
+          start.isError
+            ? errorMessage(start.error)
+            : restart.isError
+              ? errorMessage(restart.error)
+              : undefined
+        }
         onStart={(profile) => start.mutate(profile)}
       />
     ) : (
@@ -221,35 +271,48 @@ function Game() {
   }
 
   const ended = session.status !== 'in_progress';
-  const busy = choose.isPending || ready.isPending || timeout.isPending;
-  const failed = [choose, ready, timeout, start].find((mutation) => mutation.isError);
+  const busy =
+    choose.isPending ||
+    ready.isPending ||
+    timeout.isPending ||
+    restart.isPending ||
+    restore.isPending;
+  const failed = [choose, ready, timeout, start, restart, restore].find(
+    (mutation) => mutation.isError,
+  );
   const error = failed?.error ? errorMessage(failed.error) : undefined;
-  return ended ? (
-    <GameEnding
-      key={session.sessionId}
-      session={session}
-      error={error}
-      replaying={start.isPending}
-      onReplay={() => {
-        // Jugar de nuevo conserva género, color y modo sin prisa.
-        start.mutate({
-          gender: session.profile.gender,
-          orbColor: session.profile.orbColor,
-          noTimeLimit: session.profile.noTimeLimit,
-        });
+  return (
+    <GameMenuContext.Provider
+      value={{
+        // Al terminar, reiniciar ya está en la pantalla del final.
+        onRestart: ended ? undefined : () => restart.mutate(),
+        busy,
+        timing: session.timer !== undefined && !ended,
       }}
-    />
-  ) : (
-    <GamePlay
-      key={step}
-      session={session}
-      receivedAt={receivedAt}
-      busy={busy}
-      error={error}
-      onChoose={onChoose}
-      onReady={onReady}
-      onExpire={onExpire}
-    />
+    >
+      {ended ? (
+        <GameEnding
+          key={session.sessionId}
+          session={session}
+          error={error}
+          busy={restart.isPending || restore.isPending}
+          onReplay={() => restart.mutate()}
+          onRestore={session.checkpointAvailable ? () => restore.mutate() : undefined}
+        />
+      ) : (
+        <GamePlay
+          key={step}
+          session={session}
+          receivedAt={receivedAt}
+          busy={busy}
+          error={error}
+          onChoose={onChoose}
+          onReady={onReady}
+          onExpire={onExpire}
+          checkpointReached={reached}
+        />
+      )}
+    </GameMenuContext.Provider>
   );
 }
 

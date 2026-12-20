@@ -566,3 +566,98 @@ describe('poderes dentro de su campo', () => {
     await reader.get(`/api/wiki/entries/${poder._id}`).expect(404);
   });
 });
+
+describe('ficha de un campo: pestañas de poderes y segunda imagen', () => {
+  it('la ficha del campo trae sus poderes: abiertos con tarjeta, con regla propia como bloqueados sin datos y los ocultos no llegan', async () => {
+    const { reader, q1, q3, add, complete } = await world();
+    const campo = await add({ kind: 'power_field', name: 'Campo A', order: 1 });
+    await add({
+      kind: 'power',
+      name: 'Poder Uno',
+      summary: 'Resumen uno',
+      parentId: campo._id,
+      order: 1,
+    });
+    await add({
+      kind: 'power',
+      name: 'Poder Secreto',
+      parentId: campo._id,
+      order: 2,
+      unlockAfter: { kind: 'quiz', refId: q1 },
+    });
+    await add({
+      kind: 'power',
+      name: 'Poder Oculto',
+      parentId: campo._id,
+      order: 3,
+      unlockAfter: { kind: 'quiz', refId: q1 },
+      lockedDisplay: 'hide',
+    });
+    await add({ kind: 'power', name: 'Poder Borrador', parentId: campo._id, status: 'draft' });
+    await complete(q3);
+    const res = await reader.get(`/api/wiki/entries/${campo._id}`).expect(200);
+    const body = publicWikiEntryResponseSchema.parse(res.body);
+    expect(body.powers?.map((p) => (p.locked ? 'bloqueado' : p.name))).toEqual([
+      'Poder Uno',
+      'bloqueado',
+    ]);
+    expect(body.powers?.[0]).toMatchObject({ summary: 'Resumen uno' });
+    expect(JSON.stringify(res.body)).not.toMatch(/Secreto|Oculto|Borrador/);
+    // Cumplida la regla del poder, se abre.
+    await complete(q1, q3);
+    const open = publicWikiEntryResponseSchema.parse(
+      (await reader.get(`/api/wiki/entries/${campo._id}`).expect(200)).body,
+    );
+    expect(open.powers?.map((p) => (p.locked ? 'bloqueado' : p.name))).toEqual([
+      'Poder Uno',
+      'Poder Secreto',
+      'Poder Oculto',
+    ]);
+  });
+
+  it('sin sesión o sin el quiz de la pestaña la ficha del campo da 403 y no entrega ni sus poderes', async () => {
+    const { app, reader, add } = await world();
+    const campo = await add({ kind: 'power_field', name: 'Campo A' });
+    await add({ kind: 'power', name: 'Poder Interno', parentId: campo._id });
+    for (const client of [
+      request(app).get(`/api/wiki/entries/${campo._id}`),
+      reader.get(`/api/wiki/entries/${campo._id}`),
+    ]) {
+      const res = await client;
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(res.body)).not.toMatch(/Interno|Campo A/);
+    }
+  });
+
+  it('solo un campo trae poderes; las demás fichas no llevan la propiedad', async () => {
+    const { app, add } = await world();
+    const lugar = await add({ kind: 'place', name: 'Sala' });
+    const res = await request(app).get(`/api/wiki/entries/${lugar._id}`).expect(200);
+    expect(res.body).not.toHaveProperty('powers');
+  });
+
+  it('la segunda imagen llega en la ficha abierta y nunca en una bloqueada', async () => {
+    const { app, add, q1 } = await world();
+    const open = await add({
+      kind: 'place',
+      name: 'Sala',
+      image: image('sala'),
+      secondImage: image('sala-dos'),
+    });
+    const res = await request(app).get(`/api/wiki/entries/${open._id}`).expect(200);
+    const body = publicWikiEntryResponseSchema.parse(res.body);
+    expect(body.entry.secondImage?.publicId).toBe('libro/sala-dos');
+    const locked = await add({
+      kind: 'place',
+      name: 'Cámara',
+      secondImage: image('camara-dos'),
+      unlockAfter: { kind: 'quiz', refId: q1 },
+    });
+    const denied = await request(app).get(`/api/wiki/entries/${locked._id}`);
+    expect(denied.status).toBe(403);
+    expect(JSON.stringify(denied.body)).not.toContain('camara-dos');
+    // Tampoco asoma en las listas.
+    const list = await request(app).get(`/api/wiki/entries?bookId=${open.bookId}&kind=place`);
+    expect(JSON.stringify(list.body)).not.toContain('camara-dos');
+  });
+});

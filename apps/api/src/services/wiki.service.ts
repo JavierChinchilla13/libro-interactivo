@@ -41,6 +41,7 @@ function toResponse(entry: EntryLean): WikiEntryResponse {
     ...(entry.summary ? { summary: entry.summary } : {}),
     ...(entry.bodyHtml ? { bodyHtml: entry.bodyHtml } : {}),
     ...(entry.image ? { image: entry.image as ImageRef } : {}),
+    ...(entry.secondImage ? { secondImage: entry.secondImage as ImageRef } : {}),
     ...(entry.group ? { group: entry.group } : {}),
     fields: (entry.fields ?? []).map((field) => ({
       label: field.label ?? '',
@@ -61,6 +62,7 @@ function toResponse(entry: EntryLean): WikiEntryResponse {
 export interface WikiListFilter {
   kind?: string | undefined;
   bookId?: string | undefined;
+  includeSaga?: string | undefined;
   status?: string | undefined;
   parentId?: string | undefined;
   q?: string | undefined;
@@ -117,7 +119,7 @@ export function createWikiService(deps: { logger?: Logger } = {}) {
         throw new AppError('VALIDATION', 'El bloqueo debe apuntar a un quiz existente del libro');
       }
     }
-    assertCloudinaryUrls([input.image?.url]);
+    assertCloudinaryUrls([input.image?.url, input.secondImage?.url]);
   }
 
   function toDocument(input: WikiEntryInput) {
@@ -131,6 +133,7 @@ export function createWikiService(deps: { logger?: Logger } = {}) {
       summary: input.summary,
       bodyHtml: input.bodyHtml === undefined ? undefined : sanitizeRichHtml(input.bodyHtml),
       image: input.image,
+      secondImage: input.secondImage,
       group: input.group,
       fields: input.fields,
       parentId: input.parentId,
@@ -146,7 +149,12 @@ export function createWikiService(deps: { logger?: Logger } = {}) {
   async function list(filter: WikiListFilter): Promise<WikiEntryResponse[]> {
     const query: Record<string, unknown> = {};
     if (filter.kind) query['kind'] = filter.kind;
-    if (filter.bookId) query['bookId'] = filter.bookId;
+    if (filter.bookId) {
+      // «Toda la saga» = entradas sin libro: las campos de poder así creados también sirven a los quizzes de un libro.
+      if (filter.includeSaga === 'true')
+        query['$or'] = [{ bookId: filter.bookId }, { bookId: { $exists: false } }];
+      else query['bookId'] = filter.bookId;
+    }
     if (filter.status) query['status'] = filter.status;
     if (filter.parentId) query['parentId'] = filter.parentId;
     if (filter.letter) query['letter'] = filter.letter;

@@ -175,6 +175,25 @@ export function Tabs<T extends string>({
       aria-label={label}
       data-edge={edge}
       className="tabs-scroll mb-5 flex gap-1 overflow-x-auto border-b border-border"
+      onKeyDown={(event) => {
+        // Teclado (patrón de pestañas de WAI-ARIA): ← → recorren, Inicio y Fin saltan a la primera y a la última.
+        const at = tabs.findIndex((tab) => tab.id === active);
+        const to =
+          event.key === 'ArrowRight'
+            ? (at + 1) % tabs.length
+            : event.key === 'ArrowLeft'
+              ? (at - 1 + tabs.length) % tabs.length
+              : event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? tabs.length - 1
+                  : -1;
+        const next = tabs[to];
+        if (!next) return;
+        event.preventDefault();
+        onChange(next.id);
+        list.current?.querySelector<HTMLElement>(`#tab-${CSS.escape(next.id)}`)?.focus();
+      }}
     >
       {tabs.map((tab) => (
         <button
@@ -183,6 +202,7 @@ export function Tabs<T extends string>({
           type="button"
           id={`tab-${tab.id}`}
           aria-selected={tab.id === active}
+          tabIndex={tab.id === active ? 0 : -1}
           aria-controls={`panel-${tab.id}`}
           onClick={() => onChange(tab.id)}
           className={`-mb-px flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-4 text-sm font-medium transition-colors duration-(--token-dur-fast) ease-token-out ${

@@ -284,6 +284,13 @@ function WikiFormView({ entryId, initial }: { entryId?: string; initial: WikiFor
             value={form.bodyHtml}
             onChange={(html) => set('bodyHtml', html)}
           />
+          <ImageField
+            label="Segunda imagen (opcional)"
+            purpose="wiki"
+            value={form.secondImage}
+            onChange={(image) => set('secondImage', image)}
+            hint="Se muestra en la ficha después de la descripción. Déjala vacía si no hace falta."
+          />
         </FormSection>
 
         {kind === 'character' ? (

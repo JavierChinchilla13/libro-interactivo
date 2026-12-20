@@ -1,3 +1,4 @@
+import { dropFirstSentence, firstMatch, PARAGRAPH_BREAK } from './conditions.js';
 import { resolveGenderText } from './gender.js';
 import type {
   ChoiceRequirement,
@@ -194,6 +195,23 @@ function inOrder<T extends { id: string }>(
   );
 }
 
+/**
+ * El texto con el que se muestra la escena en este estado: la primera variante que se cumpla (o el texto base) y, antes,
+ * el primer prefijo que se cumpla. Cada pieza se resuelve con el género antes de unirlas (así «sin la primera oración»
+ * corta el texto que de verdad se lee).
+ */
+export function sceneText(scene: Scene, state: GameState): string {
+  const resolve = (value: string) => resolveGenderText(value, state.gender);
+  const variant = scene.variants?.[firstMatch(scene.variants, state)];
+  const base = !variant
+    ? resolve(scene.text)
+    : variant.dropFirstSentence
+      ? dropFirstSentence(resolve(scene.text))
+      : resolve(variant.text as string);
+  const prefix = scene.prefix?.[firstMatch(scene.prefix, state)];
+  return prefix ? `${resolve(prefix.text)}${PARAGRAPH_BREAK}${base}` : base;
+}
+
 export interface PublicSceneOptions {
   /** Orden (ids) en que se muestran las decisiones: lo decide y guarda el servidor. */
   choiceOrder?: readonly string[] | undefined;
@@ -219,7 +237,10 @@ export function toPublicScene(
     ...(scene.title !== undefined ? { title: text(scene.title) } : {}),
     background: scene.background,
     layers: scene.layers,
-    text: text(scene.text),
+    text: sceneText(scene, current),
+    ...(scene.notice
+      ? { notice: { text: text(scene.notice.text), buttonLabel: text(scene.notice.buttonLabel) } }
+      : {}),
     choices: inOrder(effectiveChoices(story, current, scene), options.choiceOrder).map((choice) => {
       const available = meetsRequirement(choice.requires, current);
       return {
@@ -327,15 +348,17 @@ export function applyChoice(story: Story, from: string | GameState, choiceId: st
 }
 
 /**
- * Se acabó el tiempo: elige UNA decisión al azar entre las disponibles (no bloqueadas) y la registra como «tiempo
- * agotado». `rng` es inyectable (devuelve un número en [0, 1)) para poder probarlo con un azar fijo.
+ * Se acabó el tiempo: toma la decisión que la escena indica (`onTimeout`) o, si no indica ninguna o está bloqueada, UNA
+ * al azar entre las disponibles, y la registra como «tiempo agotado». `rng` es inyectable (devuelve un número en [0, 1)) para poder probarlo con un azar fijo.
  */
 export function applyTimeout(story: Story, from: GameState, rng: () => number): Transition {
   const current = indexScenes(story).get(from.sceneId);
   if (!current) return { ok: false, reason: 'UNKNOWN_SCENE' };
   if (current.endingKey !== undefined) return { ok: false, reason: 'ALREADY_ENDED' };
   const options = availableChoices(story, from, current);
-  const picked = options[Math.min(options.length - 1, Math.floor(rng() * options.length))];
+  const picked =
+    options.find((choice) => choice.id === current.onTimeout) ??
+    options[Math.min(options.length - 1, Math.floor(rng() * options.length))];
   if (!picked) return { ok: false, reason: 'NO_AVAILABLE_CHOICE' };
   return step(story, from, picked, current, true);
 }

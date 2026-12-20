@@ -51,6 +51,8 @@ export const wikiEntryInputSchema = z.object({
   /** HTML sanitizado en el servidor al guardar. */
   bodyHtml: z.string().max(50_000).optional(),
   image: imageRefSchema.optional(),
+  /** Segunda imagen, opcional: se muestra después de la descripción. */
+  secondImage: imageRefSchema.optional(),
   /** Subgrupo libre: tipo de lugar, rol del personaje… */
   group: z.string().min(1).max(80).optional(),
   fields: z
@@ -82,6 +84,7 @@ export const wikiEntryResponseSchema = z.object({
   summary: z.string().optional(),
   bodyHtml: z.string().optional(),
   image: imageRefSchema.optional(),
+  secondImage: imageRefSchema.optional(),
   group: z.string().optional(),
   fields: z.array(z.object({ label: z.string(), value: z.string() })),
   parentId: objectIdSchema.optional(),
@@ -99,6 +102,8 @@ export type WikiEntryResponse = z.infer<typeof wikiEntryResponseSchema>;
 export const wikiListQuerySchema = z.object({
   kind: wikiKindSchema.optional(),
   bookId: objectIdSchema.optional(),
+  /** Con `bookId`: incluye también las entradas de toda la saga (sin libro), como las reconoce el resto del sitio. */
+  includeSaga: z.literal('true').optional(),
   status: wikiStatusSchema.optional(),
   parentId: objectIdSchema.optional(),
   /** Buscar por nombre (sin distinguir acentos ni mayúsculas). */

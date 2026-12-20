@@ -216,8 +216,8 @@ test.describe('juego (celular y escritorio)', () => {
     await expect(page.getByRole('heading', { name: 'Informe de desempeño' })).toBeVisible();
     await expect(page.getByText('Finales descubiertos')).toBeVisible();
 
-    // 6) Jugar de nuevo conserva el perfil (sigue «viajera») y esta vez se escapa con la tarjeta.
-    await page.getByRole('button', { name: 'Jugar de nuevo' }).click();
+    // 6) Reiniciar desde el encierro conserva el perfil (sigue «viajera») y esta vez se escapa con la tarjeta.
+    await page.getByRole('button', { name: 'Reiniciar el juego' }).click();
     await expect(page.getByText(/Eres una viajera que no recuerda/).first()).toBeAttached();
     await decide(page, '[PLACEHOLDER] Entrar a la sala');
     await decide(page, '[PLACEHOLDER] Abrir la puerta del lector');

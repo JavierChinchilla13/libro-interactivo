@@ -66,6 +66,8 @@ describe('ReviewsSection', () => {
     const { container } = renderSection([review({ id: '1' }), review({ id: '2' })]);
     const quotes = container.querySelectorAll('blockquote');
     expect(quotes[0]?.className).toContain('line-clamp-8');
+    // En computadora la letra es más chica y caben varias reseñas a la vez.
+    expect(quotes[0]?.className).toContain('lg:text-lg');
     expect(quotes[1]?.className).toContain('line-clamp-6');
   });
 });

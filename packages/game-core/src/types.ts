@@ -61,6 +61,41 @@ export interface ChoiceRequirement {
   maxDetections?: number;
 }
 
+/**
+ * Condición por datos (cerrada, sin funciones) de una variante, un prefijo o un requisito de contexto. Todos los campos
+ * presentes deben cumplirse; una condición sin campos no se cumple nunca. Se evalúa con la escena ya entrada (ver
+ * `matchesCondition` en conditions.ts).
+ */
+export interface Condition {
+  /** La escena de la que se viene (la anterior en `visited`; la propia no cuenta) es una de estas. */
+  fromScene?: string[];
+  /** La última decisión tomada (también la elegida por tiempo agotado y el «Continuar» automático) es una de estas. */
+  viaChoice?: { sceneId: string; choiceId: string }[];
+  /** Detecciones acumuladas, contando ya la entrada a esta escena. */
+  detections?: { eq?: number; min?: number; max?: number };
+  /** Ya salió (o no) de la celda. */
+  jailUsed?: boolean;
+  /** Tiene todos estos objetos. */
+  hasItem?: string[];
+}
+
+/** Reemplaza el texto de la escena: el texto propio, o el texto base sin su primera oración (`dropFirstSentence`). */
+export type SceneVariant = { when: Condition } & (
+  { text: string; dropFirstSentence?: never } | { dropFirstSentence: true; text?: never }
+);
+
+/** Texto que se ANTEPONE al de la escena (un párrafo aparte) cuando se cumple la condición. */
+export interface ScenePrefix {
+  when: Condition;
+  text: string;
+}
+
+/** Recuadro que se muestra CADA VEZ que se entra a la escena, antes de su texto (p. ej. una advertencia). */
+export interface SceneNotice {
+  text: string;
+  buttonLabel: string;
+}
+
 export interface SceneChoice {
   id: string;
   label: string;
@@ -113,7 +148,25 @@ export interface Scene {
   endingKey?: string;
   /** Segundos para decidir (5 o 10), contados desde que el texto termina de aparecer. Sin esto no hay límite. */
   timerSeconds?: number;
+  /**
+   * Decisión que se toma si el tiempo se agota. Sin esto elige el azar entre las disponibles (también si la indicada
+   * está bloqueada). Es un dato de la historia; nunca llega al jugador.
+   */
+  onTimeout?: string;
+  /**
+   * Punto de control: al ENTRAR a esta escena el servidor guarda el estado de la partida (solo el último), para volver
+   * a él después de un final fallido. Es un dato de la historia; nunca llega al jugador. No va en escenas finales.
+   */
+  checkpoint?: true;
   effects?: SceneEffects;
+  /**
+   * Variantes del texto: la PRIMERA cuya condición se cumpla reemplaza el texto base. Sin ninguna, el texto base.
+   */
+  variants?: SceneVariant[];
+  /** Prefijos: el PRIMERO cuya condición se cumpla se antepone (después de elegir la variante). */
+  prefix?: ScenePrefix[];
+  /** Recuadro de advertencia que se muestra cada vez que se entra. */
+  notice?: SceneNotice;
 }
 
 /** `completed` = escape; `failed` = muerte o encierro. Es lo que usa el progreso del libro. */
@@ -173,7 +226,7 @@ export const ITEM_KINDS = ['card', 'map'] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
 /** Sonidos generales propios de la historia (direcciones). Sin ellos la web sintetiza unos provisionales. */
-export const STORY_SOUNDS = ['typing', 'timer', 'error', 'escape'] as const;
+export const STORY_SOUNDS = ['typing', 'timer', 'error', 'escape', 'music'] as const;
 export type StorySounds = Partial<Record<(typeof STORY_SOUNDS)[number], string>>;
 
 /** Un objeto del juego: su nombre sirve para el aviso por defecto de una decisión bloqueada y para el informe. */
@@ -280,6 +333,8 @@ export interface PublicScene {
   choices: PublicChoice[];
   /** Segundos para decidir (el vencimiento real lo calcula y guarda el servidor). */
   timerSeconds?: number;
+  /** Recuadro de advertencia (texto ya resuelto): se muestra cada vez que se entra, antes del texto. */
+  notice?: SceneNotice;
   /** Presente solo en una escena final. */
   ending?: { key: string; kind: EndingKind; category: EndingCategory; title: string; text: string };
 }

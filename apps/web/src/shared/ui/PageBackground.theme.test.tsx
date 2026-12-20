@@ -1,5 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setActiveBookOverride } from '../../features/reader/activeBook';
 import { setSelectedBookId } from '../../features/reader/bookSelection';
 import { PALETTE, contrast, isUsableBackground, isUsablePrimary } from '../lib/color';
 import { json, mockApi, renderAt } from '../../test/mockApi';
@@ -120,6 +121,39 @@ describe('tema por libro', () => {
     ]);
     await waitFor(() => expect(document.querySelector('.page-bg img')).not.toBeNull());
     expect(document.querySelector('.page-bg img')?.getAttribute('src')).toContain('libro/dos');
+  });
+});
+
+describe('color de los botones por libro según la pantalla', () => {
+  const DARK = { type: 'color', color: '#101a3a' } as const;
+  const two = () => [
+    book({ primaryColor: '#7fe0ff', background: DARK }, { order: 1 }),
+    book(
+      { primaryColor: '#ffd36b', background: DARK },
+      { id: '670000000000000000000011', slug: 'libro-2', order: 2, status: 'upcoming' },
+    ),
+  ];
+
+  it('en la wiki manda el libro de la dirección (?libro=), aunque sea «próximamente» y haya otro elegido', async () => {
+    localStorage.setItem('libro_selected_book', '670000000000000000000010');
+    render(two(), undefined, '/wiki?libro=libro-2');
+    await waitFor(() => expect(root().getPropertyValue('--token-primary')).toBe('#ffd36b'));
+  });
+
+  it('en la wiki sin ?libro= se queda el elegido', async () => {
+    localStorage.setItem('libro_selected_book', '670000000000000000000010');
+    render(two(), undefined, '/wiki');
+    await waitFor(() => expect(root().getPropertyValue('--token-primary')).toBe('#7fe0ff'));
+  });
+
+  it('la pantalla de un quiz fija su libro: toma su color y, al salir, vuelve al del navegador', async () => {
+    localStorage.setItem('libro_selected_book', '670000000000000000000010');
+    render(two(), undefined, '/contacto');
+    await waitFor(() => expect(root().getPropertyValue('--token-primary')).toBe('#7fe0ff'));
+    act(() => setActiveBookOverride('670000000000000000000011'));
+    await waitFor(() => expect(root().getPropertyValue('--token-primary')).toBe('#ffd36b'));
+    act(() => setActiveBookOverride(null));
+    await waitFor(() => expect(root().getPropertyValue('--token-primary')).toBe('#7fe0ff'));
   });
 });
 

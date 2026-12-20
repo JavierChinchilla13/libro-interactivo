@@ -23,7 +23,7 @@ import { findPublishedFields } from './wikiField.js';
 
 /**
  * Copia del contenido sin los valores por defecto que se añadieron DESPUÉS de las primeras versiones publicadas
- * (`shuffleAnswers: true` y `pinLast` ausente o `false`). Así el hash de una versión guardada antes de esos campos sigue
+ * (`shuffleAnswers: true` y `pinLast`, de respuesta o de pregunta, ausente o `false`). Así el hash de una versión guardada antes de esos campos sigue
  * siendo válido: leerla con sus valores por defecto no cuenta como un cambio. Activar lo contrario (`shuffleAnswers:
  * false` o `pinLast: true`) sí cambia el hash. Nunca se toca el snapshot guardado: solo se normaliza una copia.
  */
@@ -33,6 +33,7 @@ function withoutLaterDefaults(content: QuizContent): QuizContent {
     if (stage.shuffleAnswers === true)
       delete (stage as { shuffleAnswers?: boolean }).shuffleAnswers;
     for (const question of stage.questions) {
+      if (question.pinLast !== true) delete (question as { pinLast?: boolean }).pinLast;
       for (const answer of question.answers) {
         if (answer.pinLast !== true) delete (answer as { pinLast?: boolean }).pinLast;
       }

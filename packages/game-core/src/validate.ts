@@ -1,15 +1,18 @@
+import { CONDITION_KEYS, dropFirstSentence, firstMatch } from './conditions.js';
 import {
   availableChoices,
   applyChoice,
+  CAUGHT_CHOICE_ID,
   endingCategory,
   indexScenes,
   initialState,
 } from './engine.js';
-import { genderVariantErrors } from './gender.js';
+import { genderVariantErrors, resolveGenderText } from './gender.js';
 import {
   GENDERS,
   LAYER_ANIMATIONS,
   PROFILE_IDS,
+  type Condition,
   type GameState,
   type Scene,
   type Story,
@@ -44,7 +47,12 @@ export interface ValidationIssue {
     | 'BAD_AUTO'
     | 'BAD_MODE'
     | 'BAD_PROFILES'
-    | 'BAD_SOUND';
+    | 'BAD_SOUND'
+    | 'BAD_VARIANT'
+    | 'VARIANT_NEVER_USED'
+    | 'BAD_NOTICE'
+    | 'BAD_CHECKPOINT'
+    | 'BAD_TIMEOUT';
   message: string;
   sceneId?: string;
 }
@@ -80,6 +88,11 @@ export interface Exploration {
   usableChoices: Set<string>;
   /** Finales (por clave) que alcanza alguna partida. */
   endings: Set<string>;
+  /**
+   * Variantes y prefijos que alguna partida llega a mostrar (los elige de verdad, no solo cumplen su condición), con la
+   * clave `escena#v<i>` / `escena#p<i>`. Se evalúan en CADA transición, con su escena de origen y su última decisión.
+   */
+  usedVariants: Set<string>;
 }
 
 /**
@@ -94,12 +107,22 @@ export function exploreStates(story: Story): Exploration {
     cannotFinish: new Set(),
     usableChoices: new Set(),
     endings: new Set(),
+    usedVariants: new Set(),
   };
   const scenes = indexScenes(story);
+  // Anota qué variante y qué prefijo elegiría la escena `scene` al entrar con este estado (con su origen y su decisión).
+  const markVariants = (scene: Scene, entered: GameState) => {
+    const v = firstMatch(scene.variants ?? [], entered);
+    if (v >= 0) out.usedVariants.add(`${scene.id}#v${v}`);
+    const p = firstMatch(scene.prefix ?? [], entered);
+    if (p >= 0) out.usedVariants.add(`${scene.id}#p${p}`);
+  };
   if (!scenes.has(story.startSceneId)) return out;
   const trim = (state: GameState): GameState => ({ ...state, visited: [], decisions: [] });
   const cap = detectionCap(story);
-  const first = trim(initialState(story));
+  const start = initialState(story);
+  markVariants(scenes.get(start.sceneId) as Scene, start);
+  const first = trim(start);
   const seen = new Map<string, GameState>([[stateKey(first, cap), first]]);
   const edges = new Map<string, string[]>();
   const queue = [first];
@@ -120,6 +143,7 @@ export function exploreStates(story: Story): Exploration {
       out.usableChoices.add(`${scene.id}/${choice.id}`);
       const move = applyChoice(story, state, choice.id);
       if (!move.ok) continue;
+      markVariants(move.scene, { ...move.state, visited: [scene.id, move.scene.id] });
       const moved = trim(move.state);
       const movedKey = stateKey(moved, cap);
       next.push(movedKey);
@@ -255,9 +279,127 @@ export function validateStory(story: Story): ValidationIssue[] {
   const granted = new Set(story.scenes.flatMap((scene) => scene.effects?.grantItem ?? []));
   const required = new Set<string>();
 
+  // Variantes, prefijos y aviso: forma, referencias y condiciones que de verdad pueden darse.
+  const checkCondition = (condition: unknown, where: string, scene: Scene) => {
+    const bad = (message: string) =>
+      add({
+        code: 'BAD_VARIANT',
+        message: `${where} de ${scene.id}: ${message}`,
+        sceneId: scene.id,
+      });
+    if (typeof condition !== 'object' || condition === null) return bad('falta la condición');
+    const record = condition as Record<string, unknown>;
+    const given = Object.keys(record).filter((key) => record[key] !== undefined);
+    if (given.length === 0) return bad('la condición no tiene ningún campo');
+    for (const key of given) {
+      if (!(CONDITION_KEYS as string[]).includes(key))
+        bad(`campo de condición desconocido (${key})`);
+    }
+    const c = condition as Condition;
+    for (const id of c.fromScene ?? []) {
+      if (!byId.has(id)) bad(`la escena de origen ${id} no existe`);
+    }
+    for (const via of c.viaChoice ?? []) {
+      const from = byId.get(via.sceneId);
+      const exists =
+        from?.choices.some((choice) => choice.id === via.choiceId) === true ||
+        (via.choiceId === CAUGHT_CHOICE_ID &&
+          from?.effects?.detection === true &&
+          story.detection !== undefined);
+      if (!exists) bad(`la decisión ${via.choiceId} de ${via.sceneId} no existe`);
+    }
+    const range = c.detections;
+    if (range) {
+      const values = [range.eq, range.min, range.max].filter((v) => v !== undefined) as number[];
+      if (values.length === 0 || values.some((v) => !Number.isInteger(v) || v < 0)) {
+        bad('las detecciones deben ser enteros de 0 o más');
+      } else if (range.min !== undefined && range.max !== undefined && range.min > range.max) {
+        bad('el mínimo de detecciones supera al máximo');
+      }
+    }
+    for (const id of c.hasItem ?? []) {
+      if (story.items && !itemIds.has(id)) bad(`el objeto ${id} no está declarado`);
+      if (!granted.has(id)) bad(`el objeto ${id} no lo otorga ninguna escena`);
+    }
+  };
+  const checkVariants = (scene: Scene) => {
+    scene.variants?.forEach((variant, index) => {
+      const where = `la variante ${index + 1}`;
+      checkCondition(variant.when, where, scene);
+      const hasText = typeof variant.text === 'string' && variant.text.trim() !== '';
+      if (hasText === (variant.dropFirstSentence === true)) {
+        add({
+          code: 'BAD_VARIANT',
+          message: `${where} de ${scene.id} debe traer su texto o «dropFirstSentence», no ambos ni ninguno`,
+          sceneId: scene.id,
+        });
+      }
+      checkText(variant.text, `${where} de ${scene.id}`, scene.id);
+      if (variant.dropFirstSentence === true) {
+        for (const gender of GENDERS) {
+          if (dropFirstSentence(resolveGenderText(scene.text, gender)).trim() === '') {
+            add({
+              code: 'BAD_VARIANT',
+              message: `${where} de ${scene.id} dejaría la escena sin texto («${gender}»): el texto base solo tiene una oración`,
+              sceneId: scene.id,
+            });
+          }
+        }
+      }
+    });
+    scene.prefix?.forEach((prefix, index) => {
+      const where = `el prefijo ${index + 1}`;
+      checkCondition(prefix.when, where, scene);
+      if (typeof prefix.text !== 'string' || prefix.text.trim() === '') {
+        add({
+          code: 'BAD_VARIANT',
+          message: `${where} de ${scene.id} no tiene texto`,
+          sceneId: scene.id,
+        });
+      }
+      checkText(prefix.text, `${where} de ${scene.id}`, scene.id);
+    });
+    if (scene.notice) {
+      for (const [value, label] of [
+        [scene.notice.text, 'el texto'],
+        [scene.notice.buttonLabel, 'el botón'],
+      ] as const) {
+        if (typeof value !== 'string' || value.trim() === '') {
+          add({
+            code: 'BAD_NOTICE',
+            message: `El aviso de ${scene.id} no tiene ${label}`,
+            sceneId: scene.id,
+          });
+        }
+        checkText(value, `${label} del aviso de ${scene.id}`, scene.id);
+      }
+    }
+  };
+
   for (const scene of story.scenes) {
     checkText(scene.title, `el título de ${scene.id}`, scene.id);
     checkText(scene.text, `el texto de ${scene.id}`, scene.id);
+    if (
+      scene.checkpoint !== undefined &&
+      (scene.checkpoint !== true || scene.endingKey !== undefined)
+    ) {
+      add({
+        code: 'BAD_CHECKPOINT',
+        message: `El punto de control de ${scene.id} debe ser «true» y no puede estar en una escena final`,
+        sceneId: scene.id,
+      });
+    }
+    if (
+      scene.onTimeout !== undefined &&
+      (scene.timerSeconds === undefined ||
+        !scene.choices.some((choice) => choice.id === scene.onTimeout))
+    ) {
+      add({
+        code: 'BAD_TIMEOUT',
+        message: `La decisión por tiempo agotado de ${scene.id} necesita temporizador y ser una de sus decisiones`,
+        sceneId: scene.id,
+      });
+    }
     if (scene.timerSeconds !== undefined) {
       if (
         !Number.isInteger(scene.timerSeconds) ||
@@ -287,6 +429,7 @@ export function validateStory(story: Story): ValidationIssue[] {
         });
       }
     }
+    checkVariants(scene);
     const sounds = scene.choices.filter((choice) => choice.sound);
     if (
       sounds.length > 0 &&
@@ -497,6 +640,22 @@ export function validateStory(story: Story): ValidationIssue[] {
         });
       }
     }
+  }
+  for (const scene of story.scenes) {
+    if (!explored.scenes.has(scene.id)) continue;
+    const unused = (kind: 'v' | 'p', total: number, label: string) => {
+      for (let index = 0; index < total; index += 1) {
+        if (!explored.usedVariants.has(`${scene.id}#${kind}${index}`)) {
+          add({
+            code: 'VARIANT_NEVER_USED',
+            message: `${label} ${index + 1} de ${scene.id} nunca se muestra: su condición no se da en ningún camino (o otra anterior siempre gana)`,
+            sceneId: scene.id,
+          });
+        }
+      }
+    };
+    unused('v', scene.variants?.length ?? 0, 'La variante');
+    unused('p', scene.prefix?.length ?? 0, 'El prefijo');
   }
   for (const ending of story.endings) {
     if (!explored.endings.has(ending.key) && story.scenes.some((s) => s.endingKey === ending.key)) {

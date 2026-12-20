@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiClientError } from '../../shared/api/client';
 import { errorMessage } from '../../shared/api/messages';
@@ -11,10 +12,12 @@ import { useSelectedBookId } from '../reader/bookSelection';
 import { useWikiBook } from '../reader/useBook';
 import { wikiApi, wikiKeys } from './api';
 import { entryPath } from './bookContext';
+import { FieldPowers } from './FieldPowers';
 import { LockedNotice } from './LockedNotice';
 import { SECTION_SLUGS, sectionOfEntry } from './sections';
 import { LockIcon } from '../../shared/ui/icons';
 import { usePageMeta } from '../../shared/seo/usePageMeta';
+import { Lightbox } from '../posts/templates/Lightbox';
 
 function BackLink({ to, label }: { to: string; label: string }) {
   return (
@@ -26,9 +29,18 @@ function BackLink({ to, label }: { to: string; label: string }) {
   );
 }
 
+/** ¿El aparato tiene puntero fino (ratón)? En el celular la imagen ya se amplía con los dedos; en computadora, con clic. */
+function usePointerFine(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(hover: hover) and (pointer: fine)').matches
+    : false;
+}
+
 /** Ficha de una entrada: imagen, nombre, tipo, texto saneado, datos y las entradas relacionadas. */
 export function WikiEntryPage() {
   const { entryId = '' } = useParams();
+  const [zoomed, setZoomed] = useState(false);
+  const pointerFine = usePointerFine();
   const viewer = useSession().data?.id ?? 'visitante';
   // El libro desde el que se mira: el de la dirección (`?libro=`), si no el elegido y, si no, el primero por orden (el
   // mismo criterio que la wiki). La ficha y sus relacionadas se piden con él: una entrada de toda la saga se rige por la
@@ -81,10 +93,10 @@ export function WikiEntryPage() {
     );
   }
 
-  const { entry, related } = query.data;
+  const { entry, related, powers } = query.data;
   const back = `/wiki/${SECTION_SLUGS[sectionOfEntry(entry.kind)]}${bookSlug ? `?libro=${encodeURIComponent(bookSlug)}` : ''}`;
 
-  const image = entry.image ? (
+  const picture = entry.image ? (
     <img
       src={thumbUrl(entry.image.url, entry.visualKey ? 640 : 900)}
       alt={entry.image.alt}
@@ -95,6 +107,31 @@ export function WikiEntryPage() {
       className="img-frame h-auto max-h-96 w-auto max-w-full self-start rounded-token-md"
     />
   ) : null;
+  // Ficha de personaje en computadora: un clic abre la imagen grande para poder leer sus rasgos y precauciones.
+  const zoomable = entry.image !== undefined && entry.kind === 'character' && pointerFine;
+  const image =
+    picture && zoomable && entry.image ? (
+      <>
+        <button
+          type="button"
+          onClick={() => setZoomed(true)}
+          aria-label={`Ampliar la imagen de ${entry.name}`}
+          className="self-start cursor-zoom-in rounded-token-md"
+        >
+          {picture}
+        </button>
+        {zoomed ? (
+          <Lightbox
+            items={[{ image: entry.image }]}
+            index={0}
+            onChange={() => undefined}
+            onClose={() => setZoomed(false)}
+          />
+        ) : null}
+      </>
+    ) : (
+      picture
+    );
   const heading = (
     <div>
       {entry.group ? <p className="text-sm text-muted">{entry.group}</p> : null}
@@ -105,6 +142,16 @@ export function WikiEntryPage() {
   const details = (
     <>
       {entry.bodyHtml ? <SafeHtml html={entry.bodyHtml} /> : null}
+      {entry.secondImage ? (
+        <img
+          src={thumbUrl(entry.secondImage.url, 900)}
+          alt={entry.secondImage.alt}
+          width={entry.secondImage.width}
+          height={entry.secondImage.height}
+          loading="lazy"
+          className="img-frame h-auto max-h-96 w-auto max-w-full self-start rounded-token-md"
+        />
+      ) : null}
       {entry.fields.length > 0 ? (
         <dl className="divide-y divide-line border-y border-line">
           {entry.fields.map((field, index) => (
@@ -118,10 +165,11 @@ export function WikiEntryPage() {
           ))}
         </dl>
       ) : null}
+      {powers && powers.length > 0 ? <FieldPowers powers={powers} bookSlug={bookSlug} /> : null}
       {related.length > 0 ? (
         <section aria-labelledby="relacionado-title">
           <h2 id="relacionado-title" className="mb-2 text-lg font-semibold">
-            Relacionado
+            {entry.kind === 'place' ? 'Personajes que la usan' : 'Relacionado'}
           </h2>
           <ul className="flex flex-col gap-2">
             {related.map((item) =>

@@ -137,7 +137,7 @@ export function PublicLayout() {
           <div className="mt-4 flex flex-col gap-1 md:col-start-1 md:row-start-1 md:mt-0">
             <p className="max-w-[40ch] py-3 leading-relaxed text-pretty">
               <span className="block text-text">© 2026 Universo Memorias</span>
-              <span className="block">Una saga que se lee, se descubre y se juega.</span>
+              <span className="block">Una historia que lees, descifras y experimentas.</span>
             </p>
             {social.length > 0 ? (
               <ul aria-label="Redes sociales" className="flex flex-wrap gap-x-7">

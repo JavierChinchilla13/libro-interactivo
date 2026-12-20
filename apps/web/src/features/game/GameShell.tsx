@@ -4,6 +4,7 @@ import { Alert } from '../../shared/ui/layout';
 import { MAIN_ID } from '../../shared/ui/nav';
 import { GameMute } from './GameAudio';
 import { GameFullscreen } from './GameFullscreen';
+import { GameMenu } from './GameMenu';
 
 export type GameView = 'setup' | 'scene' | 'report' | 'notice';
 /** Ambiente de la pantalla: el normal, el lúgubre (muertes y encierro) o el iluminado (escapes). */
@@ -60,6 +61,7 @@ export function GameShell({
       {children}
       <div className="game-tools">
         <GameMute />
+        <GameMenu />
         <GameFullscreen />
       </div>
       {error ? (

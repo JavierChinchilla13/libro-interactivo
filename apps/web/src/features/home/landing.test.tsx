@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -558,20 +559,37 @@ describe('formulario de contacto', () => {
 });
 
 describe('landing: composición nueva', () => {
-  it('«Qué es» enlaza cada verbo con lo que ya existe', async () => {
+  it('«Qué es» lleva cada verbo a su sección', async () => {
     mockApi(full, NO_SESSION);
     renderAt('/');
     const about = await screen.findByRole('region', { name: 'Qué es Universo Memorias' });
     expect(about.querySelector('.statement')).toHaveTextContent(
-      'Una saga que se lee, se descubre y se juega.',
+      'Una historia que lees, descifras y experimentas.',
     );
-    const lee = within(about).getByRole('link', { name: /Se lee/ });
-    expect(lee).toHaveAttribute('href', '#libro');
-    expect(within(about).getByRole('link', { name: /Se descubre/ })).toHaveAttribute(
+    expect(within(about).getByRole('link', { name: /Lees/ })).toHaveAttribute('href', '#libro');
+    const extras = within(about).getByRole('link', { name: /Descifras/ });
+    expect(extras).toHaveTextContent('documentos extra');
+    expect(extras).toHaveAttribute('href', '/panel/extras');
+    const play = within(about).getByRole('link', { name: /Experimentas/ });
+    expect(play).toHaveTextContent('quizzes y juegos');
+    expect(play).toHaveAttribute('href', '/panel');
+  });
+
+  it('con el libro «próximamente», «Lees» abre la página del libro', async () => {
+    const upcoming = { ...books.books[0], status: 'upcoming' };
+    mockApi(
+      {
+        'GET /api/site': () => json(site),
+        'GET /api/books': () => json({ books: [upcoming] }),
+      },
+      NO_SESSION,
+    );
+    renderAt('/');
+    const about = await screen.findByRole('region', { name: 'Qué es Universo Memorias' });
+    expect(within(about).getByRole('link', { name: /Lees/ })).toHaveAttribute(
       'href',
-      '#experiencias',
+      `/libros/${upcoming.slug}`,
     );
-    expect(within(about).getByRole('link', { name: /Se juega/ })).toHaveTextContent('el juego');
   });
 
   it('el libro destacado lleva a su página y a «Dónde conseguirlo»', async () => {
@@ -611,7 +629,7 @@ describe('landing: composición nueva', () => {
     expect(cards[1]).toHaveAttribute('data-state', 'locked');
   });
 
-  it('sin opciones de compra no hay botón «Dónde conseguirlo» (en producción) y sin libro «Qué es» no enlaza a él', async () => {
+  it('sin opciones de compra no hay botón «Dónde conseguirlo» (en producción) y sin libro «Lees» no enlaza', async () => {
     vi.stubEnv('DEV', false);
     mockApi(
       {
@@ -622,8 +640,8 @@ describe('landing: composición nueva', () => {
     );
     renderAt('/');
     const about = await screen.findByRole('region', { name: 'Qué es Universo Memorias' });
-    expect(within(about).queryByRole('link', { name: /Se lee/ })).not.toBeInTheDocument();
-    expect(within(about).getByText('Se lee')).toBeInTheDocument();
+    expect(within(about).queryByRole('link', { name: /Lees/ })).not.toBeInTheDocument();
+    expect(within(about).getByText('Lees')).toBeInTheDocument();
     vi.unstubAllEnvs();
     vi.stubEnv('DEV', false);
     mockApi(
@@ -716,5 +734,14 @@ describe('landing: orden de las secciones', () => {
     const reviews = await screen.findByRole('region', { name: 'Reseñas de lectores' });
     const saga = await screen.findByRole('region', { name: 'Secuencia de publicación' });
     expect(reviews.compareDocumentPosition(saga) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('presentación del universo (hero)', () => {
+  it('el CSS no recorta la presentación: si es larga, el espacio crece hasta el botón', () => {
+    const css = readFileSync('src/shared/styles/index.css', 'utf-8');
+    const block = css.match(/\.hero-intro\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(block).not.toBe('');
+    expect(block).not.toMatch(/max-height|overflow/);
   });
 });

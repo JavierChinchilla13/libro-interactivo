@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -202,5 +203,15 @@ describe('copiesFor: nunca queda un hueco durante el ciclo', () => {
   it('sin medidas usa el valor por defecto', () => {
     expect(copiesFor(0, 0)).toBe(4);
     expect(copiesFor(1280, Number.NaN)).toBe(4);
+  });
+});
+
+describe('galería de la portada: imágenes rectas', () => {
+  it('la pista no lleva giro ni inclinación (ni en reposo ni en la marquesina)', () => {
+    const styles = readFileSync('src/shared/styles/index.css', 'utf-8');
+    const rules = styles.match(/\.tilted-track[^{]*\{[^}]*\}/g) ?? [];
+    const keyframes = styles.match(/@keyframes tilted-flow[\s\S]*?\}\s*\}/)?.[0] ?? '';
+    expect(rules.length).toBeGreaterThan(0);
+    for (const block of [...rules, keyframes]) expect(block).not.toMatch(/rotate[XYZ]?\(/);
   });
 });

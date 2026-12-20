@@ -34,6 +34,7 @@ export interface WikiForm {
   summary: string;
   bodyHtml: string;
   image: ImageRefInput | undefined;
+  secondImage: ImageRefInput | undefined;
   group: string;
   fields: { label: string; value: string }[];
   parentId: string;
@@ -55,6 +56,7 @@ export function emptyWikiForm(kind: WikiKind, bookId = ''): WikiForm {
     summary: '',
     bodyHtml: '',
     image: undefined,
+    secondImage: undefined,
     group: '',
     fields: [],
     parentId: '',
@@ -77,6 +79,7 @@ export function formFromEntry(entry: WikiEntryResponse): WikiForm {
     summary: entry.summary ?? '',
     bodyHtml: entry.bodyHtml ?? '',
     image: entry.image,
+    secondImage: entry.secondImage,
     group: entry.group ?? '',
     fields: entry.fields,
     parentId: entry.parentId ?? '',
@@ -104,6 +107,7 @@ export function payloadFromForm(form: WikiForm): WikiEntryInputPayload {
     ...(summary ? { summary } : {}),
     ...(form.bodyHtml ? { bodyHtml: form.bodyHtml } : {}),
     ...(form.image ? { image: form.image } : {}),
+    ...(form.secondImage ? { secondImage: form.secondImage } : {}),
     ...(form.kind === 'place' && group ? { group } : {}),
     ...(form.kind === 'character'
       ? { fields: form.fields.filter((field) => field.label.trim() && field.value.trim()) }

@@ -490,7 +490,7 @@ describe('juego: final de la partida', () => {
     expect(document.querySelector('.game-mood')).not.toBeNull();
     await click('Ver informe');
     expect(screen.getByRole('heading', { name: 'Informe de desempeño' })).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Jugar de nuevo' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reiniciar el juego' })).toBeInTheDocument();
     // Se puede volver al desenlace, en la misma página y con el foco donde estaba.
     await click('Volver al desenlace');
     expect(closing()).toBeInTheDocument();
@@ -537,7 +537,7 @@ describe('juego: final de la partida', () => {
     ).toBeInTheDocument();
   });
 
-  it('si «Jugar de nuevo» falla, se avisa', async () => {
+  it('si reiniciar falla, se avisa', async () => {
     calm();
     mockApi({
       ...resumed(session()),
@@ -547,7 +547,7 @@ describe('juego: final de la partida', () => {
     renderAt(`/panel/juego/${BOOK_ID}`);
     await click('Ir a la izquierda');
     await toReport();
-    await click('Jugar de nuevo');
+    await click('Reiniciar el juego');
     expect(await screen.findByRole('alert')).toBeInTheDocument();
   });
 
@@ -608,7 +608,7 @@ describe('juego: final de la partida', () => {
     expect(screen.getByText('Ningún personaje')).toBeInTheDocument();
   });
 
-  it('«Jugar de nuevo» conserva género, color y modo sin prisa', async () => {
+  it('reiniciar tras perder conserva género, color y modo sin prisa', async () => {
     calm();
     const api = mockApi({
       ...resumed(session()),
@@ -618,7 +618,7 @@ describe('juego: final de la partida', () => {
     renderAt(`/panel/juego/${BOOK_ID}`);
     await click('Ir a la izquierda');
     await toReport();
-    await click('Jugar de nuevo');
+    await click('Reiniciar el juego');
     await screen.findByRole('button', { name: 'Ir a la izquierda' });
     expect(api.called(`POST /api/game/sessions/${SESSION_ID}/choices`)[0]?.body).toEqual({
       choiceId: 'izquierda',

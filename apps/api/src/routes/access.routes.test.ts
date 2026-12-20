@@ -331,6 +331,26 @@ describe('GET /api/access/resolve/:token (público y mínimo)', () => {
     expect([draftBook.status, draftBook.body]).toEqual([400, GENERIC]);
   });
 
+  it('con el libro en «próximamente» el código es válido pero avisa que aún no está disponible, sin revelar el quiz', async () => {
+    const { app, create, quiz1, book } = await world();
+    const created = await create(quiz1._id.toString());
+    await Book.updateOne({ _id: book._id }, { $set: { status: 'upcoming' } });
+    const res = await request(app)
+      .get(`/api/access/resolve/${tokenFor(created.id)}`)
+      .expect(200);
+    expect(resolveAccessResponseSchema.parse(res.body)).toEqual({
+      valid: true,
+      available: false,
+      bookTitle: '[PLACEHOLDER] Libro 1',
+      kind: 'quiz',
+      title: 'Contenido del libro',
+    });
+    expect(JSON.stringify(res.body)).not.toContain('Quiz 1');
+    // Un código alterado sigue siendo «no válido»: el aviso solo lo recibe quien tiene un código auténtico.
+    const bad = await request(app).get('/api/access/resolve/basura');
+    expect([bad.status, bad.body]).toEqual([400, GENERIC]);
+  });
+
   it('tiene límite por IP (429)', async () => {
     const { app } = await world({ limits: { accessResolve: { windowMs: 60_000, limit: 2 } } });
     for (let i = 0; i < 2; i += 1) await request(app).get('/api/access/resolve/basura').expect(400);
@@ -482,6 +502,32 @@ describe('POST /api/access/redeem', () => {
     for (let i = 0; i < 2; i += 1)
       await reader.post('/api/access/redeem').send({ token: 'basura' }).expect(400);
     expect((await reader.post('/api/access/redeem').send({ token: 'basura' })).status).toBe(429);
+  });
+
+  it('con el libro en «próximamente»: el lector recibe 409 NOT_PUBLISHED sin desbloquear nada; el equipo canjea para probar sin escribir', async () => {
+    const { reader, editor, admin, create, quiz1, book } = await world();
+    const created = await create(quiz1._id.toString());
+    await Book.updateOne({ _id: book._id }, { $set: { status: 'upcoming' } });
+    const token = tokenFor(created.id);
+
+    const blocked = await reader.post('/api/access/redeem').send({ token });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('NOT_PUBLISHED');
+    expect(await UserProgress.countDocuments({})).toBe(0);
+
+    for (const staff of [editor, admin]) {
+      const ok = await staff.post('/api/access/redeem').send({ token }).expect(200);
+      expect(ok.body).toMatchObject({ kind: 'quiz', refId: quiz1._id.toString() });
+    }
+    // El equipo no escribe nada: ni desbloqueo ni contador del código.
+    expect(await UserProgress.countDocuments({})).toBe(0);
+    const [stored] = await AccessToken.find({ _id: created.id }).lean();
+    expect(stored?.redeemCount ?? 0).toBe(0);
+
+    // Un código alterado o de un libro en borrador sigue siendo «no válido».
+    await Book.updateOne({ _id: book._id }, { $set: { status: 'draft' } });
+    const draft = await reader.post('/api/access/redeem').send({ token });
+    expect([draft.status, draft.body]).toEqual([400, GENERIC]);
   });
 
   it('los editores y administradores prueban sin QR (siguen jugando en modo prueba)', async () => {

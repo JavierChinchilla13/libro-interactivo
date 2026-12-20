@@ -25,6 +25,26 @@ const choiceOrderSchema = new Schema(
 );
 
 /**
+ * Último punto de control de la partida: el estado al ENTRAR a una escena marcada en la historia. Solo lo escribe el
+ * servidor y nunca sale al jugador (la respuesta solo avisa si hay uno). El camino no se copia: como solo crece, basta
+ * recordar cuántos pasos llevaba (`pathLength`).
+ */
+const checkpointSchema = new Schema(
+  {
+    sceneId: { type: String, required: true },
+    detections: { type: Number, required: true, min: 0 },
+    items: { type: [String], default: [] },
+    jailUsed: { type: Boolean, default: false },
+    wounded: { type: Boolean, default: false },
+    met: { type: [String], default: [] },
+    choiceOrders: { type: [choiceOrderSchema], default: [] },
+    pathLength: { type: Number, required: true, min: 0 },
+    takenAt: { type: Date, required: true },
+  },
+  { _id: false },
+);
+
+/**
  * Partida de una persona. Solo se guardan el camino, las decisiones y el final. Fija la versión de la historia; cada
  * decisión se valida contra la escena actual con una actualización condicionada (el doble envío no avanza dos veces).
  */
@@ -58,6 +78,10 @@ const gameSessionSchema = new Schema(
     /** Orden mezclado de las decisiones, por escena: se fija la primera vez y no cambia al recargar. */
     choiceOrders: { type: [choiceOrderSchema], default: [] },
     met: { type: [String], default: [] },
+    /** Último punto de control alcanzado (ausente si todavía no pasó por ninguno). */
+    checkpoint: { type: checkpointSchema },
+    /** Si esta partida nació de volver al punto de control de otra: esa partida (cerrada tal cual). */
+    resumedFromId: { type: Schema.Types.ObjectId, ref: 'GameSession' },
     /** Desde cuándo se sirve la escena actual y cuándo vence su decisión (hora del servidor; sin límite = ausente). */
     servedAt: { type: Date },
     deadlineAt: { type: Date },
@@ -79,6 +103,11 @@ gameSessionSchema.index({ userId: 1, bookId: 1, startedAt: -1 });
 gameSessionSchema.index(
   { userId: 1, bookId: 1 },
   { unique: true, partialFilterExpression: { status: 'in_progress', isTest: false } },
+);
+// De una partida terminada nace como mucho UNA retomada (el doble clic no abre dos).
+gameSessionSchema.index(
+  { resumedFromId: 1 },
+  { unique: true, partialFilterExpression: { resumedFromId: { $exists: true } } },
 );
 gameSessionSchema.index({ storyId: 1, endingKey: 1 });
 gameSessionSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });

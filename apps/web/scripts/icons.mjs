@@ -53,7 +53,7 @@ try {
     p { font-size: 34px; margin: 28px 0 0; color: #9cc2e2; font-weight: 400; }
   </style>
   <div class="mark">M</div><h1>Universo Memorias</h1>
-  <p>Una saga que se lee, se descubre y se juega.</p>`);
+  <p>Una historia que lees, descifras y experimentas.</p>`);
   await page.evaluate(() => document.fonts.ready);
   writeFileSync(join(publicDir, 'og-default.png'), await page.screenshot());
   await page.close();

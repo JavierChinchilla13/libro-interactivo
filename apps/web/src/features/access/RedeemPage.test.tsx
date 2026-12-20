@@ -117,4 +117,29 @@ describe('entrada por QR (/u/:token)', () => {
     renderAt('/u/abc.def');
     expect(await screen.findByText(/No pudimos conectar con el servidor/)).toBeInTheDocument();
   });
+
+  describe('libro en «próximamente»', () => {
+    const soon = { ...info, available: false, title: 'Contenido del libro' };
+
+    it('un lector ve el aviso claro y no canjea nada', async () => {
+      const fetchMock = mockApi({ session: true, resolve: () => json(soon) });
+      renderAt('/u/abc.def');
+      expect(await screen.findByText(/todavía no está disponible/)).toBeInTheDocument();
+      expect(screen.queryByText('¡Desbloqueado!')).toBeNull();
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/api/access/redeem')).toHaveLength(0);
+    });
+
+    it('el equipo canjea igual, para probar lo impreso', async () => {
+      const fetchMock = mockApi({ session: true, resolve: () => json(soon) });
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url === '/api/me') return json({ user: { ...user.user, role: 'ADMIN' } });
+        if (url.startsWith('/api/access/resolve/')) return json(soon);
+        if (url === '/api/access/redeem') return json({ ...redeemed, alreadyUnlocked: false });
+        return json({ error: { code: 'NOT_FOUND', message: 'No' } }, 404);
+      });
+      renderAt('/u/abc.def');
+      expect(await screen.findByText('¡Desbloqueado!')).toBeInTheDocument();
+      expect(screen.queryByText(/todavía no está disponible/)).toBeNull();
+    });
+  });
 });

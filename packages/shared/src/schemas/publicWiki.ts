@@ -96,10 +96,16 @@ export const publicWikiEntryResponseSchema = z.object({
     /** HTML saneado en el servidor. */
     bodyHtml: z.string().optional(),
     image: imageRefSchema.optional(),
+    /** Segunda imagen, después de la descripción (solo llega con la entrada abierta). */
+    secondImage: imageRefSchema.optional(),
     group: z.string().optional(),
     visualKey: fieldVisualKeySchema.optional(),
     fields: z.array(z.object({ label: z.string(), value: z.string() })),
   }),
+  /**
+   * Solo en un campo de poder: sus poderes, abiertos (tarjeta) o bloqueados (sin ningún dato). Los ocultos no llegan.
+   */
+  powers: z.array(publicWikiLeafSchema).optional(),
   /** Entradas enlazadas: las bloqueadas llegan como tarjeta bloqueada y las ocultas no llegan. */
   related: z.array(publicWikiLeafSchema),
 });

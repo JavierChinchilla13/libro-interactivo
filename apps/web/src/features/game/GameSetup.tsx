@@ -51,7 +51,7 @@ export function GameSetup({
   const question = intro?.modeQuestion;
   if (welcoming && intro) {
     return (
-      <GameShell view="setup">
+      <GameShell view="setup" error={error}>
         <div className="game-bar">
           <ExitLink />
         </div>

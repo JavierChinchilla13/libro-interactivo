@@ -22,6 +22,7 @@ const draftQuestionSchema = z.object({
   text: z.string().max(1000),
   image: imageRefSchema.optional(),
   answers: z.array(draftAnswerSchema).max(12),
+  pinLast: z.boolean().optional(),
 });
 
 const draftStageSchema = z.object({

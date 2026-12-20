@@ -6,7 +6,7 @@ import { ApiClientError, apiRequest } from '../../shared/api/client';
 import { Alert, Loading } from '../../shared/ui/layout';
 import { AuthShell, QR_TAGLINE } from '../auth/AuthShell';
 import { useCardsLabel } from '../cards/useCardsLabel';
-import { useSession } from '../auth/session';
+import { isStaff, useSession } from '../auth/session';
 
 /** Clave donde se recuerda el código mientras la persona inicia sesión o se registra (se borra al canjear). */
 export const PENDING_TOKEN_KEY = 'libro_pending_token';
@@ -53,7 +53,9 @@ export function RedeemPage() {
   });
 
   const loggedIn = Boolean(session.data);
-  const canRedeem = resolved.isSuccess && loggedIn;
+  // Libro en «próximamente»: el código es válido pero solo el equipo lo canjea (para probar lo impreso).
+  const notYet = resolved.data?.available === false && !isStaff(session.data);
+  const canRedeem = resolved.isSuccess && loggedIn && !notYet;
   useEffect(() => {
     if (resolved.isSuccess && session.isSuccess && !session.data) remember(token);
   }, [resolved.isSuccess, session.isSuccess, session.data, token]);
@@ -90,6 +92,13 @@ export function RedeemPage() {
           <strong>{info.kind === 'card' ? `Algo nuevo para «${cardsLabel}»` : info.title}</strong>
         </p>
 
+        {notYet ? (
+          <p role="status" className="rounded-token-lg border border-line p-4 text-sm">
+            Tu código es válido, pero este libro todavía no está disponible en la página. Cuando se
+            publique, vuelve a escanear el código y se desbloqueará.
+          </p>
+        ) : null}
+
         {!loggedIn ? (
           <>
             <p className="text-sm text-muted">
@@ -112,7 +121,9 @@ export function RedeemPage() {
           <Alert>
             {redeem.error instanceof ApiClientError && redeem.error.code === 'TOKEN_INVALID'
               ? INVALID
-              : 'No pudimos desbloquearlo ahora. Inténtalo de nuevo en un momento.'}
+              : redeem.error instanceof ApiClientError && redeem.error.code === 'NOT_PUBLISHED'
+                ? 'Este libro todavía no está disponible. Cuando se publique, vuelve a escanear el código.'
+                : 'No pudimos desbloquearlo ahora. Inténtalo de nuevo en un momento.'}
           </Alert>
         ) : null}
         {redeem.isSuccess ? (

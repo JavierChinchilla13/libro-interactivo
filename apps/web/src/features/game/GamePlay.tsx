@@ -3,6 +3,7 @@ import { plural, type GameSessionResponse, type PublicGameScene } from '@libro/s
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../shared/ui/controls';
 import { GameAvatar } from './GameAvatar';
+import { CheckpointToast } from './GameCheckpointToast';
 import { ExitLink, GameShell } from './GameShell';
 import { GameStage } from './GameStage';
 import { GameTimer, PendingTimer } from './GameTimer';
@@ -16,6 +17,44 @@ const SILENT: PublicGameScene['choices'] = [];
  * doble clic (o doble toque) elegiría una sin querer.
  */
 const OPEN_GUARD_MS = 600;
+
+/** Recuadro de advertencia, con el ambiente lúgubre: el texto de la escena no se ve hasta aceptarlo. */
+function SceneWarning({
+  heading,
+  notice,
+  error,
+  onAccept,
+}: {
+  heading: string;
+  notice: NonNullable<PublicGameScene['notice']>;
+  error?: string | undefined;
+  onAccept: () => void;
+}) {
+  const textId = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => button.current?.focus({ preventScroll: true }), []);
+  return (
+    <GameShell view="notice" mood="gloomy" heading={heading} error={error}>
+      <div className="game-bar">
+        <ExitLink />
+      </div>
+      <section className="game-card game-warning" aria-label="Advertencia">
+        <h2>Advertencia</h2>
+        <div id={textId}>
+          {notice.text
+            .split('\n')
+            .filter((paragraph) => paragraph.trim() !== '')
+            .map((paragraph, index) => (
+              <p key={index}>{paragraph}</p>
+            ))}
+        </div>
+        <Button ref={button} size="lg" aria-describedby={textId} onClick={onAccept}>
+          {notice.buttonLabel}
+        </Button>
+      </section>
+    </GameShell>
+  );
+}
 
 /**
  * Una escena en juego: el texto por páginas a un lado, con las decisiones debajo, y la esfera del jugador con el reloj al
@@ -35,6 +74,7 @@ export function GamePlay({
   onChoose,
   onReady,
   onExpire,
+  checkpointReached = false,
 }: {
   session: GameSessionResponse;
   receivedAt: number;
@@ -43,6 +83,8 @@ export function GamePlay({
   onChoose: (choiceId: string) => void;
   onReady: () => void;
   onExpire: () => void;
+  /** El servidor acaba de guardar un punto de control al entrar a esta escena (solo se avisa una vez). */
+  checkpointReached?: boolean;
 }) {
   const hintBase = useId();
   const { scene, timer, pendingTimer, resolution, profile } = session;
@@ -78,6 +120,10 @@ export function GamePlay({
     return () => window.clearTimeout(timeout);
   }, [guarded]);
 
+  // El aviso de la escena va antes que su texto, cada vez que se entra. Con el reloj ya en marcha (al recargar) no se
+  // repite: se vio antes de abrir las opciones y taparía el tiempo que corre.
+  const [acknowledged, setAcknowledged] = useState(false);
+
   const listRef = useRef<HTMLUListElement>(null);
   const opened = useRef(false);
   useEffect(() => {
@@ -94,6 +140,17 @@ export function GamePlay({
     else setListenedAt(Date.now());
   };
 
+  if (scene.notice && !acknowledged && !startedRunning) {
+    return (
+      <SceneWarning
+        heading={session.title}
+        notice={scene.notice}
+        error={error}
+        onAccept={() => setAcknowledged(true)}
+      />
+    );
+  }
+
   return (
     <GameShell
       view="scene"
@@ -109,11 +166,13 @@ export function GamePlay({
       />
       <div className="game-bar">
         <ExitLink />
+        {checkpointReached ? <CheckpointToast /> : null}
       </div>
       <div className="game-text-area">
         <PagedText
           text={scene.text}
           typing={!startedRunning}
+          focusOnMount={acknowledged}
           notice={resolution ? <TimeoutNotice choiceLabel={resolution.choiceLabel} /> : null}
           quiet={ready && timer !== undefined}
           onEnd={setAtEnd}

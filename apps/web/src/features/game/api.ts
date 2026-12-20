@@ -1,4 +1,5 @@
 import {
+  gameAbandonResponseSchema,
   gameCurrentResponseSchema,
   gameSessionResponseSchema,
   type GameStartRequest,
@@ -31,6 +32,16 @@ export const gameApi = {
   /** Se acabó el tiempo: el servidor lo comprueba con su reloj y elige al azar entre lo disponible. */
   timeout: (sessionId: string) =>
     apiRequest(`/game/sessions/${sessionId}/timeout`, gameSessionResponseSchema, {
+      method: 'POST',
+    }),
+  /** Reiniciar: cierra la partida en curso (después se empieza otra). */
+  abandon: (sessionId: string) =>
+    apiRequest(`/game/sessions/${sessionId}/abandon`, gameAbandonResponseSchema, {
+      method: 'POST',
+    }),
+  /** Tras perder: abre una partida nueva desde el último punto de control, que solo conoce el servidor. */
+  restoreCheckpoint: (sessionId: string) =>
+    apiRequest(`/game/sessions/${sessionId}/checkpoint-restore`, gameSessionResponseSchema, {
       method: 'POST',
     }),
 };

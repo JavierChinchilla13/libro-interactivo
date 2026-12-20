@@ -10,6 +10,8 @@ export const ERROR_CODES = [
   'NOT_FOUND',
   'NOT_UNLOCKED',
   'TOKEN_INVALID',
+  /** El código es válido pero el libro aún no está publicado («próximamente»). */
+  'NOT_PUBLISHED',
   'RATE_LIMITED',
   'CONFLICT',
   'UNAVAILABLE',

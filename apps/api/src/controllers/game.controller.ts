@@ -47,10 +47,22 @@ export function createGameController(game: GameService) {
     res.json(await game.timeout(getAuth(res), params.sessionId));
   };
 
+  const abandon: RequestHandler = async (_req, res) => {
+    const { params } = getInput<unknown, unknown, { sessionId: string }>(res);
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await game.abandon(getAuth(res), params.sessionId));
+  };
+
+  const restoreCheckpoint: RequestHandler = async (_req, res) => {
+    const { params } = getInput<unknown, unknown, { sessionId: string }>(res);
+    res.set('Cache-Control', 'private, no-store');
+    res.json(await game.restoreCheckpoint(getAuth(res), params.sessionId));
+  };
+
   const listStories: RequestHandler = async (_req, res) => {
     const { query } = getInput<unknown, AdminGameStoriesQuery>(res);
     res.json(await game.listStories(query.bookId));
   };
 
-  return { start, current, get, choose, ready, timeout, listStories };
+  return { start, current, get, choose, ready, timeout, abandon, restoreCheckpoint, listStories };
 }

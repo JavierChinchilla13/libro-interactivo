@@ -45,6 +45,37 @@ describe('shuffle', () => {
     const stage = { ...simpleStage('e', ['a', 'b']), shuffleQuestions: false };
     expect(questionOrderFor(stage, seededRandom(3))).toEqual(stage.questions.map((q) => q.id));
   });
+
+  it('«Dejar al final»: las preguntas fijas quedan al final en el orden de la autora y las demás se mezclan', () => {
+    const base = simpleStage('e', ['a', 'b'], { questions: 6 });
+    const stage = {
+      ...base,
+      questions: base.questions.map((question, index) =>
+        index === 1 || index === 4 ? { ...question, pinLast: true } : question,
+      ),
+    };
+    const free = ['e-p1', 'e-p3', 'e-p4', 'e-p6'];
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const order = questionOrderFor(stage, seededRandom(seed));
+      expect(order.slice(-2)).toEqual(['e-p2', 'e-p5']);
+      expect([...order.slice(0, 4)].sort()).toEqual(free);
+      seen.add(order.slice(0, 4).join());
+    }
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  it('sin mezclar las preguntas manda el orden de la autora aunque alguna esté marcada', () => {
+    const base = simpleStage('e', ['a', 'b'], { questions: 3 });
+    const stage = {
+      ...base,
+      shuffleQuestions: false,
+      questions: base.questions.map((question, index) =>
+        index === 0 ? { ...question, pinLast: true } : question,
+      ),
+    };
+    expect(questionOrderFor(stage, seededRandom(3))).toEqual(['e-p1', 'e-p2', 'e-p3']);
+  });
 });
 
 describe('resolveStageAnswers', () => {

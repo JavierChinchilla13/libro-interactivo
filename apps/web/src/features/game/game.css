@@ -358,6 +358,32 @@
 .game-exit {
   background: color-mix(in srgb, var(--token-sunken) 80%, transparent);
 }
+.game-checkpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--token-primary);
+  border-radius: var(--token-radius-pill);
+  background: color-mix(in srgb, var(--token-sunken) 85%, transparent);
+  color: var(--token-text);
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.game-checkpoint .game-icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+  color: var(--token-primary);
+}
+.game-checkpoint span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .game-tools {
   position: absolute;
   top: calc(var(--safe-top) + var(--pad) * 0.6);
@@ -390,6 +416,69 @@
 }
 .game-mute[aria-pressed='true'] {
   color: var(--token-muted);
+}
+/* ---- Menú del juego ---- */
+.game-menu {
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--token-border);
+  border-radius: var(--token-radius-lg);
+  background: var(--token-surface);
+  color: var(--token-text);
+  box-shadow: var(--token-elev-2);
+}
+.game-menu::backdrop {
+  background: color-mix(in srgb, var(--token-sunken) 78%, transparent);
+}
+.game-menu-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem;
+}
+.game-menu-card h2 {
+  margin: 0;
+  font-family: var(--token-font-display);
+  font-synthesis: none;
+  font-weight: var(--token-weight-display);
+  font-size: 1.25rem;
+  text-wrap: balance;
+}
+.game-menu-card p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.game-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--token-border);
+  border-radius: var(--token-radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.game-switch-state {
+  min-width: 2.5ch;
+  text-align: right;
+  color: var(--token-muted);
+}
+.game-switch[aria-checked='true'] .game-switch-state {
+  color: var(--token-primary);
+}
+.game-menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
 }
 .game-error {
   position: absolute;
@@ -431,6 +520,12 @@
 .game-actions {
   padding-top: 0.9em;
   font-family: var(--token-font-sans);
+}
+/* Las acciones del final: hasta tres, que bajan de renglón sin apretarse. */
+.game-actions.game-ending-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
 }
 .game-scroll {
   position: relative;
@@ -623,6 +718,13 @@
 }
 .game-screen[data-view='scene']:has(.game-art[data-image]) .game-orb-frame {
   inline-size: min(45%, 28dvh);
+}
+/* Con imagen la esfera queda pegada a la esquina: los segundos van a su izquierda, o quedarían fuera de la pantalla. */
+.game-screen[data-view='scene']:has(.game-art[data-image]) .game-timer-seconds {
+  top: 50%;
+  right: 98%;
+  left: auto;
+  translate: 0 -50%;
 }
 /*
  * Esfera-avatar: solo CSS (degradado radial + resplandor + pulso suave); el color sale de --orb-hue. Su resplandor es
@@ -1064,6 +1166,31 @@
 .game-notice {
   background: var(--token-surface);
 }
+/* Advertencia de una escena: tarjeta lúgubre que se desplaza si el texto no cabe. */
+.game-warning {
+  padding: 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--token-danger) 55%, var(--token-border));
+  border-radius: var(--token-radius-lg);
+  background: color-mix(in srgb, var(--token-sunken) 92%, transparent);
+  font-family: var(--token-font-read);
+  line-height: 1.55;
+}
+.game-warning h2 {
+  margin: 0;
+  font-family: var(--token-font-display);
+  font-synthesis: none;
+  font-weight: var(--token-weight-display);
+  font-size: 1.4em;
+  color: var(--token-danger);
+}
+.game-warning p {
+  margin: 0 0 0.55em;
+  text-wrap: pretty;
+}
+.game-warning .btn {
+  flex: none;
+  font-family: var(--token-font-sans);
+}
 .game-rotate-icon {
   display: block;
   inline-size: 2.25rem;
@@ -1326,6 +1453,14 @@
 
 /* ============ Vertical: barra, escena, texto y decisiones, uno encima de otro ============ */
 @media (orientation: portrait) {
+  /* La barra no tiene sitio entre «Salir» y los controles: el aviso va justo debajo, sobre la escena y no sobre el texto. */
+  .game-checkpoint {
+    position: absolute;
+    z-index: 1;
+    top: calc(var(--safe-top) + var(--pad) * 0.6 + 3.25rem);
+    left: calc(env(safe-area-inset-left) + var(--pad));
+    max-inline-size: calc(100% - var(--pad) * 2);
+  }
   .game-screen {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 0.5fr) minmax(0, 1fr) auto;
@@ -1411,7 +1546,7 @@
     grid-row: 2;
   }
   .game-bar {
-    padding-right: 7.5rem;
+    padding-right: 11rem;
   }
 }
 /* Pantallas verticales bajas: menos escena, más lectura. */
@@ -1437,6 +1572,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Entra y sale con un desvanecido corto (3 s en total, como el tiempo que se queda). */
+  .game-checkpoint {
+    animation: game-checkpoint 3s ease-out both;
+  }
   .game-anim {
     animation-duration: var(--game-duration, 5000ms);
     animation-delay: var(--game-delay, 0ms);
@@ -1533,5 +1672,18 @@
   .game-orb-gone,
   .game-round {
     transition: none;
+  }
+}
+
+@keyframes game-checkpoint {
+  0% {
+    opacity: 0;
+  }
+  8%,
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
   }
 }

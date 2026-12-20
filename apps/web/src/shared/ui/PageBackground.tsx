@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { publicApi, publicKeys } from '../../features/home/api';
 import { booksApi, readerKeys } from '../../features/reader/api';
+import { useActiveBookOverride } from '../../features/reader/activeBook';
 import { useSelectedBookId } from '../../features/reader/bookSelection';
-import { pickBook, type BookFallback } from '../../features/reader/useBook';
+import { pickBook, pickWikiBook, type BookFallback } from '../../features/reader/useBook';
 import { isHex, isUsableBackground, isUsablePrimary } from '../lib/color';
 import { thumbUrl } from '../lib/cloudinary';
 
@@ -33,13 +34,22 @@ export function PageBackground({
   /** Con `stable` el fondo es siempre la pintura del sitio: el tema del libro solo cambia el acento (portada). */
   stable?: boolean;
 }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const site = useQuery({ queryKey: publicKeys.site, queryFn: publicApi.site, retry: false });
   const books = useQuery({ queryKey: readerKeys.books, queryFn: booksApi.list, staleTime: 60_000 });
   const chosen = useSelectedBookId();
+  const screenBook = useActiveBookOverride();
   // En la portada manda el libro destacado; en la wiki y el panel, el primero (como `useSelectedBook`).
-  const rule: BookFallback = fallback ?? (pathname.startsWith('/wiki') ? 'first' : 'featured');
-  const theme = pickBook(books.data?.books ?? [], chosen, rule)?.theme;
+  const onWiki = pathname.startsWith('/wiki');
+  const rule: BookFallback = fallback ?? (onWiki ? 'first' : 'featured');
+  const list = books.data?.books ?? [];
+  // El libro de la pantalla manda: el del quiz que se juega y, en la wiki, el de la dirección (`?libro=`), que puede ser
+  // uno «próximamente». Si no, el elegido en el navegador y, si no, el de respaldo.
+  const theme = (
+    list.find((book) => book.id === screenBook) ??
+    (onWiki ? pickWikiBook(list, chosen, new URLSearchParams(search).get('libro')) : undefined) ??
+    pickBook(list, chosen, rule)
+  )?.theme;
   const themeBackground = stable ? undefined : theme?.background;
   const themeColor =
     themeBackground?.type === 'color' && isUsableBackground(themeBackground.color)

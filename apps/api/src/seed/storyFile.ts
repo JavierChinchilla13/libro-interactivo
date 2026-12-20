@@ -60,6 +60,32 @@ const choiceSchema = z
   })
   .strict();
 
+/** Condición de una variante o un prefijo (el mismo contrato cerrado que `Condition` de `@libro/game-core`). */
+const conditionSchema = z
+  .object({
+    fromScene: z.array(id).min(1).optional(),
+    viaChoice: z
+      .array(z.object({ sceneId: id, choiceId: id }).strict())
+      .min(1)
+      .optional(),
+    detections: z
+      .object({
+        eq: z.number().int().min(0).optional(),
+        min: z.number().int().min(0).optional(),
+        max: z.number().int().min(0).optional(),
+      })
+      .strict()
+      .optional(),
+    jailUsed: z.boolean().optional(),
+    hasItem: z.array(id).min(1).optional(),
+  })
+  .strict();
+
+const variantSchema = z.union([
+  z.object({ when: conditionSchema, text }).strict(),
+  z.object({ when: conditionSchema, dropFirstSentence: z.literal(true) }).strict(),
+]);
+
 const sceneSchema = z
   .object({
     id,
@@ -70,6 +96,17 @@ const sceneSchema = z
     choices: z.array(choiceSchema).default([]),
     endingKey: id.optional(),
     timerSeconds: z.number().int().min(1).max(60).optional(),
+    checkpoint: z.literal(true).optional(),
+    onTimeout: z.string().min(1).max(80).optional(),
+    variants: z.array(variantSchema).max(20).optional(),
+    prefix: z
+      .array(z.object({ when: conditionSchema, text }).strict())
+      .max(20)
+      .optional(),
+    notice: z
+      .object({ text, buttonLabel: z.string().min(1).max(60) })
+      .strict()
+      .optional(),
     effects: z
       .object({
         grantItem: z.array(id).optional(),
@@ -218,6 +255,12 @@ export interface StorySummary {
   endingsWithResult: number;
   /** Escenas con decisión por sonido. */
   soundScenes: number;
+  /** Escenas con variantes de texto, con prefijos y con aviso (solo conteos). */
+  variantScenes: number;
+  prefixScenes: number;
+  noticeScenes: number;
+  /** Escenas que guardan un punto de control (solo el conteo). */
+  checkpointScenes: number;
   ambienceImages: number;
   issues: { code: string; sceneId?: string }[];
 }
@@ -245,6 +288,10 @@ export function summarizeStory(
     modeOptions: story.modeQuestion?.options.length ?? 0,
     profiles: story.profiles?.length ?? 0,
     endingsWithResult: story.endings.filter((ending) => Boolean(ending.result)).length,
+    variantScenes: story.scenes.filter((scene) => (scene.variants?.length ?? 0) > 0).length,
+    prefixScenes: story.scenes.filter((scene) => (scene.prefix?.length ?? 0) > 0).length,
+    checkpointScenes: story.scenes.filter((scene) => scene.checkpoint === true).length,
+    noticeScenes: story.scenes.filter((scene) => scene.notice !== undefined).length,
     soundScenes: story.scenes.filter((scene) => scene.choices.some((choice) => choice.sound))
       .length,
     ambienceImages: Object.values(story.ambience ?? {}).filter(Boolean).length,

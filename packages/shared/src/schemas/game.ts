@@ -116,6 +116,8 @@ export const publicSceneSchema = z.object({
   choices: z.array(publicChoiceSchema),
   /** Segundos para decidir (el vencimiento real lo da `timer`). */
   timerSeconds: z.number().int().positive().optional(),
+  /** Recuadro de advertencia (ya con el género resuelto): se muestra cada vez que se entra, antes del texto. */
+  notice: z.object({ text: z.string().min(1), buttonLabel: z.string().min(1) }).optional(),
   ending: z
     .object({
       key: z.string(),
@@ -198,6 +200,13 @@ export const gameSessionResponseSchema = z.object({
   resolution: z.object({ timedOut: z.literal(true), choiceLabel: z.string() }).optional(),
   /** Solo cuando la partida terminó. */
   report: gameReportSchema.optional(),
+  /**
+   * Solo en la respuesta de la acción que acaba de guardar un punto de control (al entrar a la escena marcada). Es
+   * transitorio: no llega al recargar, reanudar ni volver al punto; no trae la escena ni cuántos puntos hay.
+   */
+  checkpointReached: z.boolean().optional(),
+  /** Partida terminada con un punto de control al que se puede volver (solo el aviso; nada del grafo). */
+  checkpointAvailable: z.boolean().optional(),
   /** Archivos de sonido propios de la historia; lo que falte lo sintetiza la web. */
   sounds: z
     .object({
@@ -205,6 +214,8 @@ export const gameSessionResponseSchema = z.object({
       timer: z.string().min(1).optional(),
       error: z.string().min(1).optional(),
       escape: z.string().min(1).optional(),
+      /** Música de fondo, en bucle. Sin archivo, la web no ofrece el control. */
+      music: z.string().min(1).optional(),
     })
     .optional(),
   /** Imágenes de ambiente de la historia: la general y, al terminar, la del tipo de final. */
@@ -250,6 +261,13 @@ export const gameReadyRequestSchema = z
   })
   .strict();
 export type GameReadyRequest = z.infer<typeof gameReadyRequestSchema>;
+
+/** Reiniciar: la partida en curso se cierra como abandonada (después la web empieza otra). */
+export const gameAbandonResponseSchema = z.object({
+  sessionId: objectIdSchema,
+  status: z.literal('abandoned'),
+});
+export type GameAbandonResponse = z.infer<typeof gameAbandonResponseSchema>;
 
 /** Filtro de la lista de historias del panel. */
 export const adminGameStoriesQuerySchema = z.object({ bookId: objectIdSchema.optional() });

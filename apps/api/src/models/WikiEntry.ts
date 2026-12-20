@@ -19,6 +19,7 @@ const wikiEntrySchema = new Schema(
     summary: { type: String, maxlength: 300 },
     bodyHtml: { type: String },
     image: { type: Schema.Types.Mixed },
+    secondImage: { type: Schema.Types.Mixed },
     group: { type: String, maxlength: 80 },
     fields: {
       type: [new Schema({ label: String, value: String }, { _id: false })],

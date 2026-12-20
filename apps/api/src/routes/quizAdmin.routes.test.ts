@@ -595,6 +595,23 @@ describe('el hash del contenido ignora los valores por defecto añadidos despué
     expect(await pending()).toBe(true);
   });
 
+  it('marcar «Dejar al final» en una pregunta es un cambio; el valor falso no, y publicarlo crea la versión 2', async () => {
+    const { quiz, pending, editor, id } = await publishedBefore(legacyContent());
+    await Quiz.updateOne(
+      { _id: quiz._id },
+      { $set: { 'draft.stages.0.questions.0.pinLast': false } },
+    );
+    expect(await pending()).toBe(false);
+    await Quiz.updateOne(
+      { _id: quiz._id },
+      { $set: { 'draft.stages.0.questions.0.pinLast': true } },
+    );
+    expect(await pending()).toBe(true);
+    await editor.post(`/api/admin/quizzes/${id}/publish`).expect(201);
+    expect(await QuizVersion.countDocuments({ quizId: quiz._id })).toBe(2);
+    expect(await pending()).toBe(false);
+  });
+
   it('las versiones publicadas mientras el hash aún incluía los valores por defecto siguen siendo válidas', async () => {
     const content = legacyContent();
     for (const stage of content.stages) stage.shuffleAnswers = true;
@@ -619,5 +636,11 @@ describe('el hash del contenido ignora los valores por defecto añadidos despué
     const pinned = JSON.parse(before) as QuizContent;
     pinned.stages[0]!.questions[0]!.answers[0]!.pinLast = true;
     expect(hashQuizContent(pinned)).not.toBe(hashQuizContent(plain));
+    const pinnedQuestion = JSON.parse(before) as QuizContent;
+    pinnedQuestion.stages[0]!.questions[0]!.pinLast = true;
+    expect(hashQuizContent(pinnedQuestion)).not.toBe(hashQuizContent(plain));
+    const falseQuestion = JSON.parse(before) as QuizContent;
+    falseQuestion.stages[0]!.questions[0]!.pinLast = false;
+    expect(hashQuizContent(falseQuestion)).toBe(hashQuizContent(plain));
   });
 });

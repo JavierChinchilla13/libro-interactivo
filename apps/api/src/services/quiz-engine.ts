@@ -48,10 +48,19 @@ export function shuffle<T>(items: readonly T[], random: RandomInt): T[] {
   return out;
 }
 
-/** Orden en que se entregan las preguntas de una etapa (ids). */
+/**
+ * Orden en que se entregan las preguntas de una etapa (ids). Si la etapa las mezcla, las marcadas «Dejar al final»
+ * (`pinLast`) no se mueven: quedan al final, en el orden de la autora. Si no las mezcla, manda el orden de la autora.
+ */
 export function questionOrderFor(stage: StageDef, random: RandomInt): string[] {
-  const ids = stage.questions.map((question) => question.id);
-  return stage.shuffleQuestions ? shuffle(ids, random) : ids;
+  if (!stage.shuffleQuestions) return stage.questions.map((question) => question.id);
+  return [
+    ...shuffle(
+      stage.questions.filter((question) => !question.pinLast).map((question) => question.id),
+      random,
+    ),
+    ...stage.questions.filter((question) => question.pinLast).map((question) => question.id),
+  ];
 }
 
 /** Ajustes de apariencia por id de pregunta (decoración: fondo, velo y acento). */

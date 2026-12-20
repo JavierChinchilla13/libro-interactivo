@@ -389,6 +389,7 @@ function StageEditor({
           <QuestionEditor
             key={question.id}
             stageId={stage.id}
+            shuffleQuestions={stage.shuffleQuestions ?? true}
             shuffleAnswers={stage.shuffleAnswers ?? true}
             question={question}
             index={index}
@@ -429,6 +430,7 @@ type DraftUpdate = (update: (current: Draft) => Draft) => void;
  */
 const QuestionEditor = memo(function QuestionEditor({
   stageId,
+  shuffleQuestions,
   shuffleAnswers,
   question,
   index,
@@ -440,6 +442,7 @@ const QuestionEditor = memo(function QuestionEditor({
   onOpenResults,
 }: {
   stageId: string;
+  shuffleQuestions: boolean;
   shuffleAnswers: boolean;
   question: DraftQuestion;
   index: number;
@@ -531,6 +534,18 @@ const QuestionEditor = memo(function QuestionEditor({
                 update((current) => setQuestionImage(current, stageId, question.id, image))
               }
             />
+            {shuffleQuestions ? (
+              <CheckField
+                label={`Dejar la pregunta ${index + 1} al final`}
+                hint="Se queda al final aunque se mezclen las demás (p. ej. una pregunta de cierre). Cambiarlo requiere publicar de nuevo."
+                checked={question.pinLast ?? false}
+                onChange={(value) =>
+                  update((current) =>
+                    updateQuestion(current, stageId, question.id, { pinLast: value }),
+                  )
+                }
+              />
+            ) : null}
             <fieldset className="flex flex-col gap-3">
               <legend className="text-sm font-medium">Respuestas</legend>
               {noResults ? (

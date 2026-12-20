@@ -213,30 +213,26 @@ export function SectionsSkeleton() {
   );
 }
 
-/** Enunciado de gran escala (texto que ya existe en el pie del sitio). */
-export const STATEMENT = 'Una saga que se lee, se descubre y se juega.';
+/** La frase principal del sitio (la misma que repite el pie). */
+export const STATEMENT = 'Una historia que lees, descifras y experimentas.';
 
 /**
- * Qué es Universo Memorias: el enunciado a gran escala y, al lado, cada verbo enlazado con lo que ya existe en el
- * sitio (el libro, los quizzes y la wiki, el juego). Solo etiquetas, ningún texto nuevo del libro.
+ * Qué es Universo Memorias: la frase a gran escala y, al lado, cada verbo enlazado con su sección: el libro, los
+ * capítulos extra y los quizzes con el juego. Las dos últimas piden cuenta: a quien no ha ingresado, el guard lo lleva a
+ * «Ingresar» (desde ahí se crea la cuenta) y lo devuelve a donde iba; sin avance, la página muestra lo bloqueado, que
+ * es lo que decide el servidor.
  */
 export function Manifesto({
-  hasBook = true,
-  hasExperiences = true,
+  bookHref,
 }: {
-  /** Si no hay ficha del libro o experiencias en la página, el renglón no enlaza a una sección que no existe. */
-  hasBook?: boolean;
-  hasExperiences?: boolean;
+  /** La sección de la portada o la página del libro; sin ningún libro a la vista, el renglón no enlaza. */
+  bookHref: string | undefined;
 }) {
   const items = [
-    { verb: 'Se lee', what: 'el libro', to: hasBook ? '#libro' : undefined },
-    {
-      verb: 'Se descubre',
-      what: 'los quizzes y la wiki',
-      to: hasExperiences ? '#experiencias' : undefined,
-    },
-    { verb: 'Se juega', what: 'el juego', to: hasExperiences ? '#experiencias' : undefined },
-  ] as const;
+    { verb: 'Lees', what: 'el libro', to: bookHref },
+    { verb: 'Descifras', what: 'documentos extra', to: '/panel/extras' },
+    { verb: 'Experimentas', what: 'quizzes y juegos', to: '/panel' },
+  ];
   return (
     <section id="que-es" aria-labelledby="que-es-title" className="manifesto pt-section-gap">
       <h2 id="que-es-title" className="sr-only">
@@ -245,21 +241,29 @@ export function Manifesto({
       <div className="manifesto-grid">
         <Statement text={STATEMENT} />
         <ul className="manifesto-list">
-          {items.map((item) => (
-            <li key={item.verb}>
-              {item.to ? (
-                <a href={item.to} className="manifesto-item">
-                  <span className="manifesto-verb">{item.verb}</span>
-                  <span className="manifesto-what">{item.what}</span>
-                </a>
-              ) : (
-                <div className="manifesto-item">
-                  <span className="manifesto-verb">{item.verb}</span>
-                  <span className="manifesto-what">{item.what}</span>
-                </div>
-              )}
-            </li>
-          ))}
+          {items.map((item) => {
+            const content = (
+              <>
+                <span className="manifesto-verb">{item.verb}</span>
+                <span className="manifesto-what">{item.what}</span>
+              </>
+            );
+            return (
+              <li key={item.verb}>
+                {item.to === undefined ? (
+                  <div className="manifesto-item">{content}</div>
+                ) : item.to.startsWith('#') ? (
+                  <a href={item.to} className="manifesto-item">
+                    {content}
+                  </a>
+                ) : (
+                  <Link to={item.to} className="manifesto-item">
+                    {content}
+                  </Link>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
     </section>
@@ -546,7 +550,7 @@ export function ReviewsSection({ reviews }: { reviews: readonly PublicReview[] }
         {lead ? (
           <li className="review-frame review-frame-lead reviews-lead">
             <figure className="review-card">
-              <blockquote className="line-clamp-8 font-read text-2xl leading-snug [overflow-wrap:anywhere] sm:text-3xl lg:text-[2.5rem] lg:leading-tight">
+              <blockquote className="line-clamp-8 font-read text-2xl leading-snug [overflow-wrap:anywhere] sm:text-3xl lg:line-clamp-6 lg:text-lg lg:leading-relaxed">
                 “{lead.text}”
               </blockquote>
               <figcaption className="mt-auto flex flex-col gap-1">{attribution(lead)}</figcaption>
@@ -556,7 +560,7 @@ export function ReviewsSection({ reviews }: { reviews: readonly PublicReview[] }
         {rest.map((review) => (
           <li key={review.id} className="review-frame">
             <figure className="review-card">
-              <blockquote className="line-clamp-6 font-read text-lg leading-relaxed [overflow-wrap:anywhere]">
+              <blockquote className="line-clamp-6 font-read text-lg leading-relaxed [overflow-wrap:anywhere] lg:line-clamp-6 lg:text-lg">
                 “{review.text}”
               </blockquote>
               <figcaption className="mt-auto flex flex-col gap-1">{attribution(review)}</figcaption>

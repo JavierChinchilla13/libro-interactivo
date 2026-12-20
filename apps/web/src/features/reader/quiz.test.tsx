@@ -113,6 +113,73 @@ describe('quiz: introducción', () => {
     expect(image.getAttribute('src')).toContain('w_1200');
   });
 
+  it('la página de un quiz toma el color de botones del libro de ese quiz, no el del libro elegido, y lo suelta al salir', async () => {
+    const OTHER = '670000000000000000000077';
+    const theme = (primaryColor: string) => ({
+      primaryColor,
+      background: { type: 'color', color: '#101a3a' },
+    });
+    localStorage.setItem('libro_selected_book', BOOK_ID);
+    mockApi({
+      'GET /api/books': () =>
+        json({
+          books: [
+            {
+              id: BOOK_ID,
+              slug: 'libro-1',
+              title: 'Uno',
+              order: 1,
+              status: 'published',
+              theme: theme('#7fe0ff'),
+            },
+            {
+              id: OTHER,
+              slug: 'libro-2',
+              title: 'Dos',
+              order: 2,
+              status: 'published',
+              theme: theme('#ffd36b'),
+            },
+          ],
+        }),
+      [`GET /api/quizzes/${QUIZ}`]: intro({ bookId: OTHER }),
+    });
+    const view = renderAt(`/panel/quiz/${QUIZ}`);
+    await screen.findByRole('heading', { name: '[PLACEHOLDER] Quiz 2' });
+    await waitFor(() =>
+      expect(document.documentElement.style.getPropertyValue('--token-primary')).toBe('#ffd36b'),
+    );
+    view.unmount();
+    expect(document.documentElement.style.getPropertyValue('--token-primary')).toBe('');
+  });
+
+  it('con imagen de portada el título se oculta a la vista (queda para lectores de pantalla) y no sale «Quiz n de n»; sin imagen sí', async () => {
+    mockApi({
+      [`GET /api/quizzes/${QUIZ}`]: intro({
+        image: {
+          provider: 'cloudinary',
+          publicId: 'libro/quiz',
+          url: 'https://res.cloudinary.com/demo/image/upload/libro/quiz',
+          width: 1200,
+          height: 800,
+          alt: '[PLACEHOLDER] Arte del quiz',
+          deliveryType: 'upload',
+        },
+      }),
+    });
+    const first = renderAt(`/panel/quiz/${QUIZ}`);
+    const heading = await screen.findByRole('heading', { name: '[PLACEHOLDER] Quiz 2' });
+    expect(heading).toHaveClass('sr-only');
+    expect(screen.queryByText(/^Quiz \d+ de \d+$/)).toBeNull();
+    first.unmount();
+
+    mockApi({ [`GET /api/quizzes/${QUIZ}`]: intro() });
+    renderAt(`/panel/quiz/${QUIZ}`);
+    expect(await screen.findByRole('heading', { name: '[PLACEHOLDER] Quiz 2' })).not.toHaveClass(
+      'sr-only',
+    );
+  });
+
   it('sin imagen la portada del quiz sigue con título (nebulosa de CSS) y sin imágenes rotas', async () => {
     mockApi({ [`GET /api/quizzes/${QUIZ}`]: intro() });
     const { container } = renderAt(`/panel/quiz/${QUIZ}`);

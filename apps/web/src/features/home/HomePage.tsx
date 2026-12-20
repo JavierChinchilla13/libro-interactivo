@@ -115,6 +115,10 @@ export function HomePage() {
   // La ficha del libro solo aparece si tiene algo que contar además del título.
   const showBook = book !== undefined && Boolean(book.cover || book.synopsis || book.tagline);
 
+  // «Lees» baja a la ficha del libro; si no está en la portada (p. ej. todo «próximamente»), abre su página.
+  const anyBook = books.data?.books[0];
+  const bookHref = book && showBook ? '#libro' : anyBook ? `/libros/${anyBook.slug}` : undefined;
+
   // Un enlace con ancla (`/#comprar`) llega antes de que las secciones existan: se desplaza cuando ya están.
   const location = useLocation();
   useEffect(() => {
@@ -148,10 +152,7 @@ export function HomePage() {
         <SectionsSkeleton />
       ) : (
         <>
-          <Manifesto
-            hasBook={Boolean(book && showBook)}
-            hasExperiences={(book?.experiences.length ?? 0) > 0}
-          />
+          <Manifesto bookHref={bookHref} />
           {book && showBook ? <FeaturedBookCard book={book} /> : null}
           <BuySection links={book?.purchaseLinks ?? []} />
           {book ? (

@@ -268,8 +268,10 @@ export function createAccessService(deps: AccessDeps) {
       experience = { bookId: quiz.bookId, refId: quiz._id, title: quiz.title };
     }
     const book = await Book.findById(experience.bookId).select('title status').lean();
-    if (book?.status !== 'published') return null;
-    return { doc, experience, book };
+    // Un libro en «próximamente» tiene códigos válidos (los impresos), solo que todavía no abren nada para los lectores.
+    // Cualquier otro estado distinto de publicado sigue siendo «código inválido», sin pistas.
+    if (book?.status !== 'published' && book?.status !== 'upcoming') return null;
+    return { doc, experience, book, upcoming: book.status === 'upcoming' };
   }
 
   /** Metadatos mínimos para mostrar «vas a desbloquear X» antes de iniciar sesión. */
@@ -277,6 +279,17 @@ export function createAccessService(deps: AccessDeps) {
     const found = await lookup(token);
     if (!found) return null;
     const kind = targetOf(found.doc).kind;
+    if (found.upcoming) {
+      // Respuesta pública: del libro «próximamente» solo se dice su título (ya es público); el nombre de la experiencia
+      // no se revela y el equipo igual puede canjear para probar lo impreso.
+      return {
+        valid: true,
+        available: false,
+        bookTitle: found.book.title,
+        kind,
+        title: kind === 'card' ? 'Una carta' : 'Contenido del libro',
+      };
+    }
     return {
       valid: true,
       bookTitle: found.book.title,
@@ -299,6 +312,10 @@ export function createAccessService(deps: AccessDeps) {
   ): Promise<RedeemAccessResponse | null> {
     const found = await lookup(token);
     if (!found) return null;
+    // Un libro en «próximamente» solo se canjea desde el equipo (prueba de lo impreso, sin escribir nada).
+    if (found.upcoming && !isStaff(actor.role)) {
+      throw new AppError('NOT_PUBLISHED', 'Este libro todavía no está disponible');
+    }
     if (isStaff(actor.role)) {
       return {
         kind: targetOf(found.doc).kind,

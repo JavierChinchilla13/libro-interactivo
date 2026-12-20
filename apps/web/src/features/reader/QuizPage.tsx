@@ -11,6 +11,7 @@ import { Alert, Loading } from '../../shared/ui/layout';
 import { readerApi, readerKeys } from './api';
 import { lockedMessage } from './ExperienceStep';
 import { Celebration } from './Celebration';
+import { setActiveBookOverride } from './activeBook';
 import { useQuizBackdrop } from './QuizBackdrop';
 import { ResultView } from './ResultView';
 import { RevealSequence } from './RevealSequence';
@@ -124,6 +125,13 @@ export function QuizPage() {
     </>
   );
   const bookId = intro.data?.bookId ?? '';
+  // El fondo del sitio toma el tema (color de botones) del libro de este quiz, no del elegido en el navegador.
+  const quizBookId = intro.data?.bookId;
+  useEffect(() => {
+    if (!quizBookId) return undefined;
+    setActiveBookOverride(quizBookId);
+    return () => setActiveBookOverride(null);
+  }, [quizBookId]);
   const progress = useQuery({
     queryKey: readerKeys.progress(bookId),
     queryFn: () => readerApi.progress(bookId),
@@ -238,12 +246,16 @@ export function QuizPage() {
             />
           ) : null}
           <div className="quiz-hero-content">
-            {position >= 0 ? (
+            {/* Con portada, la imagen ya trae el título: el rótulo y el título no se ven (el título queda para lectores de pantalla). */}
+            {position >= 0 && !quiz.image ? (
               <p className="label">
                 Quiz {position + 1} de {experiences.length}
               </p>
             ) : null}
-            <PhaseHeading className="page-title quiz-accent-title text-h2">
+            <PhaseHeading
+              className="page-title quiz-accent-title text-h2"
+              srOnly={Boolean(quiz.image)}
+            >
               {quiz.title}
             </PhaseHeading>
           </div>

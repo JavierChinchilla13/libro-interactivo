@@ -52,18 +52,21 @@ const Lines = ({ text }: { text: string }) => (
 /**
  * Final de la partida (cualquiera), en la misma pantalla del juego. Primero se narra la escena final; su última página es
  * el desenlace, y al llegar cambia el ambiente (lúgubre en muertes y encierro, donde la esfera desaparece; iluminado en
- * los escapes). Desde ahí se abre el informe, como una tarjeta de resultados, con «Jugar de nuevo» (mismo perfil).
+ * los escapes). Desde ahí se abre el informe, como una tarjeta de resultados, con «Jugar de nuevo» (mismo perfil). En
+ * muertes y encierro se ofrece además volver al último punto de control, si el servidor dice que lo hay.
  */
 export function GameEnding({
   session,
   error,
   onReplay,
-  replaying,
+  onRestore,
+  busy,
 }: {
   session: GameSessionResponse;
   error?: string | undefined;
   onReplay: () => void;
-  replaying: boolean;
+  onRestore?: (() => void) | undefined;
+  busy: boolean;
 }) {
   const { scene, report, profile } = session;
   const ending = scene.ending;
@@ -102,6 +105,14 @@ export function GameEnding({
   if (!ending) return null;
   const gloomy = ending.category !== 'escape';
   const mood = told ? (gloomy ? 'gloomy' : 'bright') : undefined;
+  const replayLabel = gloomy ? 'Reiniciar el juego' : 'Jugar de nuevo';
+  const restoreButton = (size: 'md' | 'lg') =>
+    gloomy && onRestore ? (
+      <Button size={size} onClick={onRestore} disabled={busy}>
+        Volver al último punto de control
+      </Button>
+    ) : null;
+  const restorable = gloomy && onRestore !== undefined;
 
   return (
     <GameShell
@@ -124,8 +135,13 @@ export function GameEnding({
           </div>
           <GameReport report={report} gender={profile.gender} headingRef={reportRef} />
           <div className="game-report-actions">
-            <Button onClick={onReplay} disabled={replaying}>
-              Jugar de nuevo
+            {restoreButton('md')}
+            <Button
+              variant={restorable ? 'secondary' : 'primary'}
+              onClick={onReplay}
+              disabled={busy}
+            >
+              {replayLabel}
             </Button>
             <Link to="/panel" className="btn btn-secondary">
               Volver al panel
@@ -152,16 +168,28 @@ export function GameEnding({
               <p className="game-category">{CATEGORY_LABEL[ending.category]}</p>
               <Lines text={ending.text} />
               {/* La acción va con el desenlace, a continuación de su texto. */}
-              <div className="game-actions">
+              <div className="game-actions game-ending-actions">
+                {restoreButton('lg')}
                 {report ? (
-                  <Button ref={openReportRef} size="lg" onClick={() => setReporting(true)}>
+                  <Button
+                    ref={openReportRef}
+                    size="lg"
+                    variant={restorable ? 'secondary' : 'primary'}
+                    onClick={() => setReporting(true)}
+                  >
                     Ver informe
                   </Button>
-                ) : (
-                  <Button size="lg" onClick={onReplay} disabled={replaying}>
-                    Jugar de nuevo
+                ) : null}
+                {gloomy || !report ? (
+                  <Button
+                    size="lg"
+                    variant={report || restorable ? 'secondary' : 'primary'}
+                    onClick={onReplay}
+                    disabled={busy}
+                  >
+                    {replayLabel}
                   </Button>
-                )}
+                ) : null}
               </div>
             </section>
           }

@@ -113,6 +113,25 @@ describe('crear y leer entradas', () => {
     expect(external.status).toBe(400);
   });
 
+  it('guarda la segunda imagen, la devuelve, la quita al reemplazar sin ella y rechaza una que no sea de Cloudinary', async () => {
+    const { editor } = await staffWorld();
+    const res = await editor
+      .post('/api/admin/wiki')
+      .send(validEntry({ image: image('uno'), secondImage: image('dos') }))
+      .expect(201);
+    const created = wikiEntryResponseSchema.parse(res.body);
+    expect(created.secondImage?.publicId).toBe('libro/dos');
+    const quitted = await editor
+      .put(`/api/admin/wiki/${created.id}`)
+      .send(validEntry({ image: image('uno') }))
+      .expect(200);
+    expect(wikiEntryResponseSchema.parse(quitted.body).secondImage).toBeUndefined();
+    const external = await editor
+      .put(`/api/admin/wiki/${created.id}`)
+      .send(validEntry({ secondImage: image('x', { url: 'https://malo.com/a.png' }) }));
+    expect(external.status).toBe(400);
+  });
+
   it('GET por id y 404 / 400', async () => {
     const { editor } = await staffWorld();
     const entry = await make(editor, validEntry());
@@ -328,6 +347,43 @@ describe('GET /api/admin/wiki (buscar y filtrar)', () => {
     expect(await names('E')).toEqual(['Éter']);
     expect(await names('#')).toEqual(['7 Mares']);
     expect((await editor.get('/api/admin/wiki').query({ letter: 'a' })).status).toBe(400);
+  });
+
+  it('con includeSaga lista los campos del libro y los de toda la saga, y no los de otro libro', async () => {
+    const { editor } = await staffWorld();
+    const book = await createBook();
+    const other = await createBook({ slug: 'otro-libro' });
+    const mine = await make(
+      editor,
+      validEntry({
+        kind: 'power_field',
+        slug: 'propio',
+        name: 'Propio',
+        bookId: book._id.toString(),
+      }),
+    );
+    const saga = await make(
+      editor,
+      validEntry({ kind: 'power_field', slug: 'saga', name: 'Saga' }),
+    );
+    await make(
+      editor,
+      validEntry({
+        kind: 'power_field',
+        slug: 'ajeno',
+        name: 'Ajeno',
+        bookId: other._id.toString(),
+      }),
+    );
+    const ids = async (qs: string) =>
+      wikiListResponseSchema
+        .parse((await editor.get(`/api/admin/wiki?kind=power_field${qs}`).expect(200)).body)
+        .entries.map((entry) => entry.id)
+        .sort();
+    const bookQs = `&bookId=${book._id.toString()}`;
+    expect(await ids(bookQs)).toEqual([mine.id]);
+    expect(await ids(`${bookQs}&includeSaga=true`)).toEqual([mine.id, saga.id].sort());
+    expect((await editor.get(`/api/admin/wiki?includeSaga=yes`)).status).toBe(400);
   });
 
   it('lista los poderes de un campo (parentId) y los lugares enlazados a un personaje', async () => {

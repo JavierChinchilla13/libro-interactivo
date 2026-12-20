@@ -382,7 +382,59 @@ describe('editor de quizzes', () => {
     await userEvent.click(
       screen.getByRole('checkbox', { name: /^Mezclar el orden de las respuestas/ }),
     );
-    expect(screen.queryByRole('checkbox', { name: /al final/ })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /^Dejar la respuesta/ })).toBeNull();
+  });
+
+  it('«Dejar la pregunta al final» se ofrece solo si la etapa mezcla las preguntas y se guarda en el borrador', async () => {
+    const withStage = detail({
+      draft: draft({
+        stages: [
+          {
+            id: 'etapa-1',
+            order: 1,
+            shuffleQuestions: true,
+            shuffleAnswers: true,
+            producesFinal: true,
+            questions: [
+              {
+                id: 'p1',
+                text: '¿Qué haces?',
+                answers: [
+                  { id: 'p1a', text: 'Me quedo', resultKey: 'r1' },
+                  { id: 'p1b', text: 'Me voy', resultKey: 'r2' },
+                ],
+              },
+            ],
+          },
+        ],
+        results: [
+          { key: 'r1', stageId: 'etapa-1', title: 'Uno' },
+          { key: 'r2', stageId: 'etapa-1', title: 'Dos' },
+        ],
+      }),
+    });
+    const { called } = mockApi(
+      {
+        [`GET ${url}`]: () => json(withStage),
+        [`PUT ${url}/draft`]: ({ body }) => json({ ...withStage, draft: body as object }),
+      },
+      { session: ADMIN },
+    );
+    renderAt(`/admin/quizzes/${QUIZ_ID}`);
+    await screen.findByRole('heading', { name: 'Quiz Uno' });
+    await userEvent.click(screen.getByRole('tab', { name: 'Preguntas' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /^Dejar la pregunta 1 al final/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await screen.findByText('Borrador guardado');
+    const saved = called(`PUT ${url}/draft`)[0]?.body as {
+      stages: { questions: { pinLast?: boolean }[] }[];
+    };
+    expect(saved.stages[0]?.questions[0]?.pinLast).toBe(true);
+
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'Mezclar el orden de las preguntas' }),
+    );
+    expect(screen.queryByRole('checkbox', { name: /^Dejar la pregunta/ })).toBeNull();
   });
 
   it('muestra el error cuando el quiz no existe', async () => {

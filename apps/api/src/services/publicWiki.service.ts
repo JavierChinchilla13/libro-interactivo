@@ -323,6 +323,22 @@ export function createPublicWikiService() {
       else if (itemSeen === 'locked') related.push(lockedLeaf(item));
     }
 
+    // Un campo de poder trae sus poderes (la ficha los muestra como pestañas): cada uno abierto o bloqueado según su
+    // propia regla y la del campo; un poder bloqueado llega sin datos y uno oculto no llega.
+    let powers: PublicWikiLeaf[] | undefined;
+    if (found.kind === 'power_field') {
+      powers = [];
+      for (const power of await loadEntries({
+        kind: 'power',
+        status: 'published',
+        parentId: found._id,
+      })) {
+        const powerSeen = visibility(power, ctx, found);
+        if (powerSeen === 'open') powers.push(toLeaf(power));
+        else if (powerSeen === 'locked') powers.push(lockedLeaf(power));
+      }
+    }
+
     return {
       entry: {
         id: found._id.toString(),
@@ -332,6 +348,7 @@ export function createPublicWikiService() {
         ...(found.summary ? { summary: found.summary } : {}),
         ...(found.bodyHtml ? { bodyHtml: found.bodyHtml } : {}),
         ...(found.image ? { image: found.image as ImageRef } : {}),
+        ...(found.secondImage ? { secondImage: found.secondImage as ImageRef } : {}),
         ...(found.group ? { group: found.group } : {}),
         ...(found.kind === 'power_field' && found.visualKey ? { visualKey: found.visualKey } : {}),
         fields: (found.fields ?? []).map((field) => ({
@@ -340,6 +357,7 @@ export function createPublicWikiService() {
         })),
       },
       related,
+      ...(powers ? { powers } : {}),
     };
   }
 

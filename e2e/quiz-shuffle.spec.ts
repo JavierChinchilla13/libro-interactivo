@@ -200,7 +200,9 @@ test.describe('barajado de respuestas', () => {
     ).toBeChecked();
     // Apagar el barajado esconde «Dejar al final» y exige guardar (y publicar para que rija).
     await page.getByRole('checkbox', { name: /^Mezclar el orden de las respuestas/ }).uncheck();
-    await expect(page.getByRole('checkbox', { name: /al final/ })).toHaveCount(0);
+    await expect(
+      page.getByRole('checkbox', { name: /^Dejar la respuesta .* al final/ }),
+    ).toHaveCount(0);
     await expect(page.getByText('Cambios sin guardar')).toBeVisible();
   });
 });

@@ -43,6 +43,8 @@ export const accessTokenParamSchema = z.object({ token: z.string().min(1).max(20
 /** Metadatos mínimos para mostrar «vas a desbloquear X» antes de iniciar sesión. Sin contenido protegido. */
 export const resolveAccessResponseSchema = z.object({
   valid: z.literal(true),
+  /** `false` solo si el libro está en «próximamente»: el código es válido pero aún no abre nada a los lectores. */
+  available: z.boolean().optional(),
   bookTitle: z.string(),
   kind: accessTargetKindSchema,
   title: z.string(),

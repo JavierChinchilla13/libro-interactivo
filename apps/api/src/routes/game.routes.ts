@@ -51,6 +51,18 @@ export function createGameRouter(controller: GameController, guards: Guards): Ro
     validate({ params: sessionParams }),
     controller.timeout,
   );
+  // Reiniciar: la partida en curso se cierra como abandonada (después la web llama a `POST /:bookId/sessions`).
+  router.post(
+    '/sessions/:sessionId/abandon',
+    validate({ params: sessionParams }),
+    controller.abandon,
+  );
+  // Tras perder: se abre otra partida copiada del último punto de control (la perdida queda tal cual).
+  router.post(
+    '/sessions/:sessionId/checkpoint-restore',
+    validate({ params: sessionParams }),
+    controller.restoreCheckpoint,
+  );
   return router;
 }
 

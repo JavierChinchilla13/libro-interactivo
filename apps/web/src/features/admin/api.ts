@@ -154,6 +154,7 @@ export const appearanceApi = {
 export interface WikiFilter {
   kind?: WikiKind | undefined;
   bookId?: string | undefined;
+  includeSaga?: 'true' | undefined;
   status?: string | undefined;
   q?: string | undefined;
   letter?: string | undefined;

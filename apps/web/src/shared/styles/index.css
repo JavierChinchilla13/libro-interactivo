@@ -1189,12 +1189,10 @@
   .hero-title[data-size='long'] {
     font-size: calc(clamp(2rem, 0.9rem + 3.6vw, 3.25rem) * var(--token-display-scale));
   }
-  /* La presentación es breve (hasta ~20 palabras): si la autora escribe más, se recorta a 4 líneas para que la rejilla
-     siga a la vista en la primera pantalla. */
+  /* La presentación se muestra completa: si la autora escribe más, el espacio crece con el texto (antes se recortaba y
+     quedaba cortada antes del botón). */
   .hero-intro {
     max-width: 38rem;
-    max-height: calc(1.6em * 4);
-    overflow: hidden;
     font-size: 1.125rem;
     color: var(--token-muted);
   }
@@ -1240,7 +1238,6 @@
     }
   }
   .tilted-stage {
-    perspective: 1100px;
     padding-inline-start: 1rem;
     overflow-x: auto;
     scrollbar-width: none;
@@ -1259,14 +1256,8 @@
     /* Abajo queda sitio para el botón de pausa, que va bajo la hilera. */
     padding: 1rem 0 3.5rem;
     list-style: none;
-    /* En el celular solo la perspectiva: sin giro, la hilera no baja ni sube y el botón de pausa no la toca. */
-    transform: rotateX(14deg);
-    transform-origin: 50% 100%;
-  }
-  @media (min-width: 48rem) {
-    .tilted-track {
-      transform: rotateX(14deg) rotateZ(-2.5deg);
-    }
+    /* Imágenes rectas y en horizontal (pedido de la autora, 9-dic-2026): sin perspectiva ni giro. */
+    transform: none;
   }
   .tilted-tile {
     flex: none;
@@ -1351,9 +1342,6 @@
       margin-block: -4rem;
     }
     .tilted-track {
-      /* El giro es sobre el centro de la pantalla (no sobre el de la pista, que mide miles de píxeles): a 2560 px la
-         hilera sube a un lado y baja al otro la misma distancia, sin salirse. */
-      transform-origin: calc(50vw - 1rem) 100%;
       animation: tilted-flow 45s linear infinite;
     }
     .tilted-grid:focus-within .tilted-track,
@@ -1370,7 +1358,7 @@
   }
   @keyframes tilted-flow {
     to {
-      transform: rotateX(14deg) rotateZ(-2.5deg) translateX(calc(-100% / var(--copies, 4)));
+      transform: translateX(calc(-100% / var(--copies, 4)));
     }
   }
 
@@ -1633,7 +1621,7 @@
     text-align: right;
   }
   @media (hover: hover) and (pointer: fine) {
-    .manifesto-item:hover {
+    a.manifesto-item:hover {
       transform: translateX(4px);
       border-top-color: color-mix(in srgb, var(--token-primary) 60%, var(--token-line));
     }
@@ -1825,19 +1813,24 @@
     padding: 0;
     list-style: none;
   }
+  /* Computadora: las reseñas van una al lado de otra, del mismo tamaño y con letra más chica, para que quepan varias
+     a la vez (pedido de la autora, 9-dic-2026). El celular no cambia. */
   @media (min-width: 64rem) {
     .reviews-grid {
       display: grid;
-      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-      gap: 1.5rem;
+      grid-template-columns: none;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      gap: 1rem;
       margin: 0;
       padding: 0;
     }
     .reviews-lead {
-      grid-row: span var(--rest, 1);
+      grid-row: auto;
     }
-    .reviews-grid:has(> li:only-child) {
-      grid-template-columns: minmax(0, 1fr);
+    .review-card {
+      gap: 0.75rem;
+      padding: 1.125rem;
     }
   }
 

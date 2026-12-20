@@ -330,6 +330,112 @@ describe('wiki: ficha de una entrada', () => {
     );
   });
 
+  const entryOf = (kind: string, extra: Record<string, unknown> = {}) => ({
+    [`GET /api/wiki/entries/${id}`]: () =>
+      json({
+        entry: { id, kind, slug: 'x', name: 'Ficha', fields: [], ...extra },
+        related: [open('7', 'character', 'Personaje A')],
+      }),
+  });
+
+  it('en un lugar el apartado de enlaces se titula «Personajes que la usan»; en otras fichas sigue «Relacionado»', async () => {
+    mockApi(entryOf('place'), NO_SESSION);
+    const first = renderAt(`/wiki/entrada/${id}`);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Personajes que la usan' }),
+    ).toBeInTheDocument();
+    first.unmount();
+    mockApi(entryOf('character'), NO_SESSION);
+    renderAt(`/wiki/entrada/${id}`);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Relacionado' }),
+    ).toBeInTheDocument();
+  });
+
+  it('en computadora la imagen de un personaje se amplía con un clic y se cierra con Escape', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('pointer: fine'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    mockApi(entryOf('character', { image: image('personaje-a') }), NO_SESSION);
+    renderAt(`/wiki/entrada/${id}`);
+    const open_ = await screen.findByRole('button', { name: 'Ampliar la imagen de Ficha' });
+    await userEvent.click(open_);
+    expect(screen.getByRole('dialog', { name: 'Foto ampliada' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('sin puntero fino (celular) la imagen no es un botón: ya se amplía con los dedos', async () => {
+    mockApi(entryOf('character', { image: image('personaje-a') }), NO_SESSION);
+    renderAt(`/wiki/entrada/${id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Ficha' });
+    expect(screen.queryByRole('button', { name: /Ampliar la imagen/ })).toBeNull();
+  });
+
+  it('un campo de poder muestra sus poderes como pestañas: nombre, resumen y enlace; el bloqueado solo dice «Bloqueado»', async () => {
+    mockApi(
+      {
+        [`GET /api/wiki/entries/${id}`]: () =>
+          json({
+            entry: { id, kind: 'power_field', slug: 'campo', name: 'Campo', fields: [] },
+            related: [],
+            powers: [
+              open('11', 'power', 'Alfa', { summary: 'Resumen de Alfa' }),
+              lockedItem('12', 'power'),
+              open('13', 'power', 'Gama', { summary: 'Resumen de Gama' }),
+            ],
+          }),
+      },
+      NO_SESSION,
+    );
+    renderAt(`/wiki/entrada/${id}`);
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Alfa', 'Bloqueado', 'Gama']);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Resumen de Alfa')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Ver el poder «Alfa»/ })).toHaveAttribute(
+      'href',
+      `/wiki/entrada/${'11'.padStart(24, '0')}?libro=libro-1`,
+    );
+    // Teclado: → pasa a la siguiente, y el bloqueado no muestra nada de ningún poder.
+    tabs[0]?.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getAllByRole('tab')[1]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab')[1]).toHaveFocus();
+    expect(screen.queryByText('Resumen de Alfa')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Ver el poder/ })).toBeNull();
+    await userEvent.keyboard('{End}');
+    expect(screen.getAllByRole('tab')[2]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Resumen de Gama')).toBeInTheDocument();
+    await userEvent.keyboard('{Home}');
+    expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('una ficha sin poderes no pinta pestañas', async () => {
+    mockApi(entryOf('place'), NO_SESSION);
+    renderAt(`/wiki/entrada/${id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Ficha' });
+    expect(screen.queryByRole('tablist')).toBeNull();
+  });
+
+  it('la segunda imagen sale después de la descripción', async () => {
+    mockApi(
+      entryOf('place', {
+        bodyHtml: '<p>Descripción</p>',
+        secondImage: image('segunda'),
+      }),
+      NO_SESSION,
+    );
+    renderAt(`/wiki/entrada/${id}`);
+    const text = await screen.findByText('Descripción');
+    const second = screen.getByRole('img', { name: 'Imagen segunda' });
+    expect(text.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('una entrada bloqueada (403) muestra el aviso y nada más; una inexistente (404), que no existe', async () => {
     mockApi(
       {

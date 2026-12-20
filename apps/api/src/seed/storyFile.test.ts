@@ -100,6 +100,40 @@ describe('formato ampliado (bienvenida, modo, perfiles, resultado, sonidos, ambi
     expect(JSON.stringify(summarizeStory(story))).not.toContain('PLACEHOLDER');
   });
 
+  it('acepta variantes, prefijos y aviso, los cuenta sin texto y rechaza condiciones mal formadas', () => {
+    const full = structuredClone(ejemploEstadoStory);
+    const start = full.scenes.find((s) => s.id === 'inicio')!;
+    const nextId = start.choices[0]!.nextSceneId;
+    const next = full.scenes.find((s) => s.id === nextId)!;
+    start.variants = [{ when: { detections: { eq: 0 } }, text: '[PLACEHOLDER] Variante' }];
+    next.prefix = [{ when: { fromScene: ['inicio'] }, text: '[PLACEHOLDER] Prefijo' }];
+    next.notice = { text: '[PLACEHOLDER] Aviso', buttonLabel: 'Entendido' };
+    next.checkpoint = true;
+    const story = loadStoryFile(write('variantes.json', full));
+    const summary = summarizeStory(story);
+    expect(summary).toMatchObject({
+      variantScenes: 1,
+      prefixScenes: 1,
+      noticeScenes: 1,
+      checkpointScenes: 1,
+      issues: [],
+    });
+    expect(JSON.stringify(summary)).not.toContain('PLACEHOLDER');
+    expect(story.scenes.find((s) => s.id === nextId)?.notice?.buttonLabel).toBe('Entendido');
+
+    for (const bad of [
+      { when: { raro: 1 }, text: 'x' },
+      { when: { detections: { eq: -1 } }, text: 'x' },
+      { when: { fromScene: [] }, text: 'x' },
+      { when: { jailUsed: true } },
+      { when: { jailUsed: true }, text: 'x', dropFirstSentence: true },
+    ]) {
+      const wrong = structuredClone(full);
+      wrong.scenes.find((s) => s.id === 'inicio')!.variants = [bad as never];
+      expect(() => loadStoryFile(write('mala.json', wrong))).toThrow(StoryFileError);
+    }
+  });
+
   it('guarda la palabra de «herido» y las direcciones de los sonidos, solo del sitio o de Cloudinary', () => {
     const full = structuredClone(ejemploEstadoStory);
     full.sounds = { typing: '/sounds/teclado.mp3', escape: `${CLOUD}/salida.mp3` };
